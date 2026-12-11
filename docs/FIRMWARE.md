@@ -58,7 +58,7 @@ The smaller image's erase span stops before the retained tail of a previously la
 
 ## Version strings
 
-The app version (1.0/build 15), imported firmware display version, and the monitor's reported scaler/USB version are separate values. Importing or programming a file does not immediately change the OSD before restart.
+The app version (1.0.1/build 16 in this source tree), imported firmware display version, and the monitor's reported scaler/USB version are separate values. Importing or programming a file does not immediately change the OSD before restart.
 
 ## Distribution rights
 

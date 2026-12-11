@@ -1,5 +1,6 @@
 """Create a GitHub app asset without firmware, private data, or build caches."""
 from pathlib import Path
+import os
 import argparse, hashlib, json, plistlib, shutil, subprocess, tempfile, zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,7 +28,16 @@ with tempfile.TemporaryDirectory(prefix='spectrum-release-') as temp:
     package = Path(temp) / 'Spectrum Updater'
     package.mkdir()
     shutil.copytree(app, package / 'Spectrum Updater.app')
-    shutil.copy2(ROOT / 'Start-here.txt', package / 'Start Here.txt')
+    # Published packages always use the immutable source revision from CI.
+    # An exported local source tree may lack a .git directory.
+    revision = os.environ.get('GITHUB_SHA') or 'main'
+    if os.environ.get('GITHUB_ACTIONS') == 'true' and revision == 'main':
+        raise ValueError('Missing CI source revision')
+    if revision != 'main' and (len(revision) != 40 or any(c not in '0123456789abcdef' for c in revision)):
+        raise ValueError('Invalid source commit')
+    guide = f'https://github.com/Golps/MacOS-Spectrum-Updater/blob/{revision}/docs/'
+    start = (ROOT / 'Start-here.txt').read_text().replace('/blob/main/docs/', f'/blob/{revision}/docs/')
+    (package / 'Start Here.txt').write_text(start)
     shutil.copy2(ROOT / 'LICENSE', package / 'LICENSE.txt')
     (package / 'Compatibility.txt').write_text(
         'Spectrum Updater ' + args.version + ' — build ' + info['CFBundleVersion'] + '\n\n'
@@ -37,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix='spectrum-release-') as temp:
         'Hub/PD and other model units: offline tests; physical validation outstanding.\n'
         'Excluded: D01, DCA, OLED, arbitrary/custom images, unknown installed releases.\n'
         'No vendor firmware is included. USB raw whole-chip automatic restore is not offered.\n\n'
-        'Guide: https://github.com/Golps/MacOS-Spectrum-Updater/blob/main/docs/UPDATE-GUIDE.md\n'
+        f'Guide: {guide}UPDATE-GUIDE.md\n'
         'Support: https://github.com/Golps/MacOS-Spectrum-Updater/issues\n')
     checked = 0
     for file in package.rglob('*'):
@@ -52,6 +62,9 @@ with tempfile.TemporaryDirectory(prefix='spectrum-release-') as temp:
     subprocess.run(['xattr', '-cr', str(package)], check=True)
     subprocess.run(['ditto', '-c', '-k', '--keepParent', '--norsrc', '--noextattr', str(package), str(archive.resolve())], check=True)
     with zipfile.ZipFile(archive) as z:
+        for name in ('Start Here.txt', 'Compatibility.txt'):
+            if (guide + 'UPDATE-GUIDE.md') not in z.read('Spectrum Updater/' + name).decode():
+                raise ValueError('Packaged guide must point to the build revision')
         if z.testzip() is not None:
             raise ValueError('Archive integrity check failed')
         if any('/Firmware/' in n or '__MACOSX/' in n for n in z.namelist()):
@@ -59,6 +72,7 @@ with tempfile.TemporaryDirectory(prefix='spectrum-release-') as temp:
 digest = hashlib.sha256(archive.read_bytes()).hexdigest()
 (args.output / 'SHA256SUMS.txt').write_text(digest + '  ' + archive.name + '\n')
 report = {
+    'source_revision': revision,
     'version': args.version, 'build': info['CFBundleVersion'], 'archive': archive.name,
     'bytes': archive.stat().st_size, 'sha256': digest, 'architectures': ['arm64', 'x86_64'],
     'signature': 'ad-hoc verified', 'apple_notarized': False, 'firmware_bundled': False,

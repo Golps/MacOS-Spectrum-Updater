@@ -5,14 +5,14 @@ on:
       tag:
         description: Release tag to create at the selected source commit
         required: true
-        default: v1.0.0
+        default: v1.0.1
         type: string
 
 jobs:
   validate:
     permissions:
       contents: read
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       RELEASE_TAG: ${{ inputs.tag }}
     steps:
@@ -27,7 +27,7 @@ jobs:
           python3 - <<'PYCODE'
           import os, re
           if not re.fullmatch(r'v\d+\.\d+(?:\.\d+)?', os.environ['RELEASE_TAG']):
-              raise SystemExit('Use a release tag such as v1.0.0')
+              raise SystemExit('Use a release tag such as v1.0.1')
           PYCODE
       - name: Download exact vendor test fixtures
         run: python3 tools/fetch_test_fixtures.py
@@ -44,7 +44,7 @@ jobs:
           import plistlib, re, posixpath, os
           version = plistlib.loads(Path('Info.plist').read_bytes())['CFBundleShortVersionString']
           tag = os.environ['RELEASE_TAG'].removeprefix('v')
-          if tag not in {version, version + '.0'}:
+          if tag != version and not (version.count('.') == 1 and tag == version + '.0'):
               raise SystemExit('Release tag must match the app version')
           source = Path('docs/releases') / (version + '.md')
           if not source.exists():
@@ -69,7 +69,7 @@ jobs:
     needs: validate
     permissions:
       contents: write
-    runs-on: macos-14
+    runs-on: macos-15
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}

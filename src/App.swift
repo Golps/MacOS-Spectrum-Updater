@@ -25,7 +25,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var activity = ""
     private var progressValue: Double?
     private var progressBuffer = ""
-    private var lastWrittenRelease: FirmwareRelease?
+    private var failedOperation: FailedOperation = .discovery
+    private var failureNeedsCycle = false
+    private var cyclePending: Bool { stage == .powerCycle || failureNeedsCycle }
+    private var comparison: ComparisonTarget?
+    private var comparisonRelease: FirmwareRelease? {
+        guard let comparison, comparison.matches(selectedMonitor, uniqueSerial: uniqueSelectedSerial,
+            hasSnapshot: checkedFiles[comparison.release.id] != nil) else { return nil }
+        return comparison.release
+    }
+    private var recoveryAction: RecoveryAction {
+        RecoveryAction.next(for: failedOperation, needsCycle: failureNeedsCycle, canCompare: comparisonRelease != nil)
+    }
     private var completedTitle = "Installation completed"
     private var completedMessage = ""
     private var workingTitle = "Updating the monitor"
@@ -103,15 +114,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func modelChanged() {
-        guard !busy else { return }
-        lastWrittenRelease = nil
+        guard !cyclePending, !busy else { return }
+        comparison = nil
         connectionReviewed = false
         stage = .ready
         render()
     }
 
     @objc private func importFirmware() {
-        guard !busy, stage != .powerCycle else { return }
+        guard !busy, !cyclePending else { return }
         let panel = NSOpenPanel()
         panel.title = "Choose an original Spectrum firmware package"
         panel.allowsMultipleSelection = false
@@ -125,21 +136,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let folder = FileManager.default.temporaryDirectory.appendingPathComponent("SpectrumImport-" + UUID().uuidString, isDirectory: true)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
                 let snapshot = folder.appendingPathComponent(item.release.filename)
+                snapshots.append((item.release, snapshot))
                 try item.data.write(to: snapshot, options: .withoutOverwriting)
                 _ = try FirmwareCatalog.validate(item.release, url: snapshot)
-                snapshots.append((item.release, snapshot))
             }
             validateImports(snapshots, index: 0)
         } catch {
             for (_, snapshot) in snapshots { try? FileManager.default.removeItem(at: snapshot.deletingLastPathComponent()) }
-            showProblem(error.localizedDescription)
+            showProblem(error.localizedDescription, operation: .fileImport)
         }
     }
 
     private func validateImports(_ items: [(FirmwareRelease, URL)], index: Int) {
         guard index < items.count else {
+            // Commit the set together so a failed PD inspection cannot
+            // replace only the hub from a two-component package.
+            for (entry, snapshot) in items {
+                for previous in importedEntries where previous.component == entry.component {
+                    if let old = checkedFiles.removeValue(forKey: previous.id) {
+                        try? FileManager.default.removeItem(at: old.deletingLastPathComponent())
+                    }
+                }
+                checkedFiles[entry.id] = snapshot
+            }
             release = items[0].0
-            lastWrittenRelease = nil
+            comparison = nil
             connectionReviewed = false
             stage = .ready
             render()
@@ -149,15 +170,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         run([entry.component == .scaler ? "inspect" : "inspect-usb", snapshot.path]) { status, output in
             do {
                 _ = try FirmwareCatalog.confirmInspection(entry, exitStatus: status, output: output)
-                // Keep the other component files; replace only this component.
-                for previous in self.importedEntries where previous.component == entry.component {
-                    if let old = self.checkedFiles.removeValue(forKey: previous.id) { try? FileManager.default.removeItem(at: old.deletingLastPathComponent()) }
-                }
-                self.checkedFiles[entry.id] = snapshot
                 self.validateImports(items, index: index + 1)
             } catch {
-                for (_, unused) in items.dropFirst(index) { try? FileManager.default.removeItem(at: unused.deletingLastPathComponent()) }
-                self.showProblem(error.localizedDescription)
+                for (_, unused) in items { try? FileManager.default.removeItem(at: unused.deletingLastPathComponent()) }
+                self.showProblem(error.localizedDescription, operation: .fileImport)
             }
         }
     }
@@ -177,7 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         run(["devices"], showOutput: !quiet) { result, output in
             guard result == 0, let data = output.data(using: .utf8),
                   let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: String]] else {
-                if !quiet { self.showProblem("The USB connection list could not be read. Try Refresh Connection.", output: output) }
+                if !quiet && !self.cyclePending {
+                    self.showProblem("The USB connection list could not be read. Try Refresh Connection.", operation: .discovery, output: output)
+                }
                 done?()
                 return
             }
@@ -191,6 +209,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             else if !self.connections.contains(where: { $0.registryID == self.selectedID }) { self.selectedID = nil }
             let changed = previousConnections != self.connections || previousSelection != self.selectedID
             if changed { self.connectionReviewed = false }
+            if !quiet && self.stage == .issue && self.failedOperation == .discovery {
+                self.stage = .ready
+            }
             if changed || !quiet {
                 self.updateBackupList()
                 self.activity = ""
@@ -201,9 +222,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func firmwareChanged() {
-        guard !busy, stage != .powerCycle else { return }
+        guard !busy, !cyclePending else { return }
         let index = ui.firmwarePopup.indexOfSelectedItem
         guard importedEntries.indices.contains(index) else { return }
+        comparison = nil
         release = importedEntries[index]
         connectionReviewed = false
         problem = ""
@@ -212,7 +234,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func deviceChanged() {
-        guard !busy else { return }
+        guard !cyclePending, !busy else { return }
         let index = ui.devicePopup.indexOfSelectedItem - 1
         selectedID = connections.indices.contains(index) ? connections[index].registryID : nil
         connectionReviewed = false
@@ -233,16 +255,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func primaryAction() {
         guard !busy else { return }
+        if stage == .issue {
+            switch recoveryAction {
+            case .acknowledgeCycle:
+                failureNeedsCycle = false
+                discoverConnections(quiet: false)
+            case .chooseFile: importFirmware()
+            case .refresh: discoverConnections(quiet: false)
+            case .retryComparison: compareInstalled()
+            case .reviewBackups:
+                stage = .ready
+                updateBackupList()
+                if !backups.isEmpty { window.makeFirstResponder(ui.backupPopup) }
+            case .reviewInstall, .reviewSelection:
+                stage = .ready
+            }
+            render()
+            return
+        }
         if stage == .powerCycle {
             // User acknowledgement, followed only by another passive registry check.
             stage = .finished
             discoverConnections(quiet: false)
             render()
-        } else if release.id == "none" || !release.models.contains(selectedModel) || !release.canFlash {
+        } else if checkedFiles[release.id] == nil || release.id == "none" || !release.models.contains(selectedModel) || !release.canFlash {
             importFirmware()
         } else if selectedMonitor == nil {
             discoverConnections(quiet: false)
         } else if !connectionReviewed {
+            stage = .ready
             connectionReviewed = true
             render()
         } else { installSelected() }
@@ -268,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.messageText = "Confirm the monitor’s physical label"
         alert.informativeText = "Read the model printed on the monitor itself and type it exactly below. Do not copy the selection from the app. This extra check prevents a shared firmware image from being mistaken for a different physical model."
         let field = NSTextField(string: "")
-        field.placeholderString = selectedModel
+        field.placeholderString = "Model printed on the monitor"
         field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
         alert.accessoryView = field
         alert.addButton(withTitle: "Confirm Model")
@@ -308,8 +349,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.finishWrite(result: result, output: output, pending: pending, monitor: monitor, target: entry)
             }
         } catch {
-            if error is FirmwareCatalogError { checkedFiles.removeValue(forKey: entry.id) }
-            showProblem(error.localizedDescription)
+            if error is FirmwareCatalogError, let old = checkedFiles.removeValue(forKey: entry.id) {
+                try? FileManager.default.removeItem(at: old.deletingLastPathComponent())
+            }
+            showProblem(error.localizedDescription, operation: error is FirmwareCatalogError ? .fileImport : .install)
         }
     }
 
@@ -319,7 +362,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         catch { backupIssue = error.localizedDescription; ui.appendLog(.init(text: "Backup record error: " + error.localizedDescription + ". The private backup has been retained.", tone: .error)) }
         updateBackupList()
         if result == 0 {
-            lastWrittenRelease = target
+            comparison = target.map { ComparisonTarget(release: $0, monitor: monitor, hadUniqueSerial: uniqueSelectedSerial) }
+            if restoring && comparisonRelease == nil {
+                completedMessage += " Comparison needs a matching original vendor file loaded in this session."
+            }
             if output.contains("Requested firmware is already installed.") {
                 completedTitle = "Selected firmware is already installed"
                 completedMessage = "The installed firmware already matches this selection. The app saved a verified backup and performed no erase."
@@ -331,18 +377,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             activity = ""
             render()
         } else {
-            lastWrittenRelease = nil
-            showProblem(failureExplanation(output), output: output)
+            comparison = nil
+            showProblem(failureExplanation(output), operation: restoring ? .restore : .install, output: output, maintenance: true)
             if let backupIssue { problem += "\n\nSaved-backup record: \(backupIssue)" }
-            if output.contains("ISP session ended.") {
-                problem += "\n\nThe maintenance session ended. Unplug monitor DC power for 10 seconds, then reconnect before retrying."
-            }
             render()
         }
     }
 
     @objc private func restoreBackup() {
-        guard !busy, stage != .powerCycle, uniqueSelectedSerial, let monitor = selectedMonitor,
+        guard !busy, !cyclePending, uniqueSelectedSerial, let monitor = selectedMonitor,
               backups.indices.contains(ui.backupPopup.indexOfSelectedItem) else { return }
         let saved = backups[ui.backupPopup.indexOfSelectedItem]
         do {
@@ -361,11 +404,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             run(["restore", image.path, "--device", monitor.registryID, "--auto-model", selectedModel, "--label-confirm", selectedModel, "--sha256", saved.sha256, "--backup", pending.url.path], maintenance: true) { result, output in
                 self.finishWrite(result: result, output: output, pending: pending, monitor: monitor, target: expected, restoring: true)
             }
-        } catch { showProblem(error.localizedDescription) }
+        } catch { showProblem(error.localizedDescription, operation: .restore) }
     }
 
     @objc private func compareInstalled() {
-        guard !busy, stage == .finished, let monitor = selectedMonitor, let entry = lastWrittenRelease else { return }
+        guard !busy, !cyclePending,
+              stage == .finished || (stage == .issue && recoveryAction == .retryComparison),
+              let monitor = selectedMonitor, let entry = comparisonRelease else { return }
         do {
             let image = try checkedFirmware(entry)
             guard confirm(title: "Compare the installed firmware?", message: "The installation already included a readback check of this component. This optional additional comparison enters monitor maintenance mode, can interrupt the picture, and needs another 10-second DC power cycle when it finishes. It compares the installed bytes with \(entry.title).", button: "Compare Firmware") else { return }
@@ -381,12 +426,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.activity = ""
                     self.render()
                 } else {
-                    self.showProblem(self.failureExplanation(output), output: output)
-                    if output.contains("ISP session ended.") { self.problem += "\n\nUnplug monitor DC power for 10 seconds, then reconnect before retrying." }
+                    self.showProblem(self.failureExplanation(output), operation: .comparison, output: output, maintenance: true)
                     self.render()
                 }
             }
-        } catch { showProblem(error.localizedDescription) }
+        } catch {
+            comparison = nil
+            showProblem(error.localizedDescription, operation: .fileImport)
+        }
     }
 
     private func render() {
@@ -418,9 +465,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .powerCycle:
             presentation = GuidedPresentation(step: 4, title: completedTitle, message: "Next: unplug the monitor’s DC power cable for at least 10 seconds, then reconnect it. Keep USB connected. For scaler packages, if “Processing update” appears, wait until it finishes and perform another 10-second DC power cycle.", activity: "\(completedMessage)", primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: process == nil)
         case .finished:
-            presentation = GuidedPresentation(step: 4, title: "Update complete", message: "\(completedMessage)\n\nCheck the installed version in the monitor’s information screen. Choose another loaded component from the firmware menu, or choose an original vendor file to downgrade. Matching scaler backups are available below.", primaryTitle: "Install \(release.displayVersion)", primaryEnabled: canInstall)
+            let nextTitle = !valid || !compatible ? "Choose Firmware File…" : selectedMonitor == nil ? "Refresh Connection" : connectionReviewed ? "Install \(release.displayVersion)" : "Continue to Install"
+            presentation = GuidedPresentation(step: 4, title: "Update complete", message: "\(completedMessage)\n\nCheck the installed version in the monitor’s information screen. Choose another loaded component from the firmware menu, or choose an original vendor file to downgrade. Matching scaler backups are available below.", primaryTitle: nextTitle, primaryEnabled: !busy)
         case .issue:
-            presentation = GuidedPresentation(step: 3, title: "The operation stopped", message: problem, primaryTitle: selectedMonitor == nil ? "Refresh Connection" : "Retry \(release.displayVersion)", primaryEnabled: selectedMonitor == nil ? !busy : canInstall)
+            let step = failedOperation == .fileImport ? 1 : failedOperation == .discovery ? 2 : 3
+            let advice = failureNeedsCycle ? "\n\nMaintenance ended. Unplug monitor DC power for 10 seconds, then reconnect before continuing." : ""
+            presentation = GuidedPresentation(step: step, title: "The operation stopped", message: problem + advice, primaryTitle: recoveryAction.title, primaryEnabled: !busy)
         case .ready:
             if release.id == "none" {
                 presentation = GuidedPresentation(step: 1, title: "Select your monitor & firmware", message: "Select the model on your monitor’s label, then choose the original vendor ZIP, .bin, or USB installer. USB packages load both hub and PD updates. Scaler packages include their HDMI/bridge update.", primaryTitle: "Choose Firmware File…", primaryEnabled: !busy)
@@ -440,15 +490,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
         }
         ui.present(presentation)
-        ui.firmwarePopup.isEnabled = !busy && stage != .powerCycle
-        ui.refreshButton.isEnabled = !busy
-        ui.devicePopup.isEnabled = !busy && stage != .powerCycle
+        ui.firmwarePopup.isEnabled = !busy && !cyclePending
+        ui.refreshButton.isEnabled = !busy && !cyclePending
+        ui.devicePopup.isEnabled = !busy && !cyclePending
         ui.recoveryButton.isEnabled = false
-        ui.importButton.isEnabled = !busy && stage != .powerCycle
-        ui.modelPopup.isEnabled = !busy && stage != .powerCycle
-        ui.restoreButton.isEnabled = !busy && stage != .powerCycle && uniqueSelectedSerial && !backups.isEmpty
+        ui.importButton.isEnabled = !busy && !cyclePending
+        ui.modelPopup.isEnabled = !busy && !cyclePending
+        ui.restoreButton.isEnabled = !busy && !cyclePending && uniqueSelectedSerial && !backups.isEmpty
         ui.backupPopup.isEnabled = ui.restoreButton.isEnabled
-        ui.compareButton.isHidden = stage != .finished || lastWrittenRelease == nil
+        ui.compareButton.isHidden = stage != .finished || comparisonRelease == nil
         ui.compareButton.isEnabled = !busy && selectedMonitor != nil
         if selectedMonitor != nil, !uniqueSelectedSerial {
             ui.backupLabel.stringValue = "Backups are saved privately. This monitor has no unique serial; use a vendor file to revert."
@@ -548,8 +598,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return "\(explanation)\n\nKeep any completed saved backup. Check the log before another operation."
     }
 
-    private func showProblem(_ message: String, output: String = "") {
+    private func showProblem(_ message: String, operation: FailedOperation, output: String = "", maintenance: Bool = false) {
         stage = .issue
+        connectionReviewed = false
+        failedOperation = operation
+        failureNeedsCycle = maintenance && output.contains("ISP session ended.")
         problem = UpdateLogFormatter.safe(message)
         activity = ""
         ui.append("\n\(message)\n")

@@ -60,6 +60,9 @@ int main(int argc,char **argv) {
         char *args[]={"test-updater","flash",argv[6],"--device","1","--auto-model","ES07DC9","--sha256",(char *)"0b5d8350af9997e35b8591b4d5585ae859988129b72b4e7b8d55a3ab68ea56a9","--backup",backup};
         selected_model="ES07DC9";opens=writes=0;expected_backup=backup;cases++;
         CHECK(updater_main(11,args)==1);CHECK(opens==1&&writes==0&&access(backup,F_OK)!=0);
+        args[5]="--confirm";
+        cases++;
+        CHECK(updater_main(11,args)==1);CHECK(opens==2&&writes==0&&access(backup,F_OK)!=0);
         selected_model="ES07D03";
         memset(mock_contents,0xa5,SP_LIMIT-SP_BASE);memcpy(mock_contents,stock,sn);
     }
@@ -71,6 +74,25 @@ int main(int argc,char **argv) {
     CHECK(invoke("restore",raw_path,raw_hash,backup,false,false)==0);CHECK(opens==1&&writes==1);clear_backup(backup);
     mock_contents[0]^=1;
     CHECK(invoke("restore",raw_path,raw_hash,backup,false,false)==1);CHECK(opens==1&&writes==0);
+    {
+        /* No confirmation mode can authorize a damaged or unrelated current
+           image. Test both verbs with the correct target and raw hashes. */
+        char *manual[]={"test-updater","restore",raw_path,"--device","1","--confirm","ES07D03",
+                        "--sha256",raw_hash,"--backup",backup,"--label-confirm","ES07D03"};
+        for(unsigned i=0;i<2;i++){
+            if(i) memcpy(mock_contents,unknown,sn);
+            for(unsigned j=0;j<2;j++){
+                manual[1]=j?"flash":"restore"; manual[2]=j?argv[2]:raw_path;
+                manual[8]=j?ci.sha256:raw_hash;
+                opens=writes=0;cases++;
+                CHECK(updater_main(13,manual)==1);
+                CHECK(opens==1&&writes==0&&access(backup,F_OK)!=0);
+            }
+        }
+        memcpy(mock_contents,stock,sn);
+        opens=writes=0;cases++;
+        CHECK(updater_main(13,manual)==0);CHECK(opens==1&&writes==1);clear_backup(backup);
+    }
     memcpy(mock_contents,target,cn);
     CHECK(invoke("verify",argv[2],ci.sha256,backup,false,false)==0);CHECK(opens==1&&writes==0);
     memcpy(mock_contents,unknown,sn);file_write(raw_path,mock_contents,SP_LIMIT-SP_BASE);sp_sha256(mock_contents,SP_LIMIT-SP_BASE,raw_hash);

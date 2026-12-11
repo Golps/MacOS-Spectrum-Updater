@@ -56,6 +56,6 @@ int sp_vli_cli(int argc,char **argv){
     if(!memcmp(saved,planned,s.capacity)){puts("Requested firmware is already installed. No erase performed.");rc=0;goto cleanup;}
     if(sp_vli_program(&s,saved,planned,s.capacity,progress,NULL)){fprintf(stderr,"%s\n",s.error);goto cleanup;}
     puts("USB programming and complete shared-SPI readback succeeded.");rc=0;
-cleanup:free(saved);free(second);free(planned);if(sp_vli_finish(&s)){fprintf(stderr,"USB session cleanup errors: %u.\n",s.cleanup_errors);rc=1;}sp_macos_close(&native);
+cleanup:free(saved);free(second);free(planned);if(sp_vli_finish(&s)){fprintf(stderr,"USB session cleanup errors: %u. The controller state could not be confirmed. Keep the log and power-cycle before retrying.\n",s.cleanup_errors);rc=1;}sp_macos_close(&native);
 unlocked:sp_macos_release_awake(awake);if(model_session)puts("ISP session ended. Unplug monitor DC power for 10 seconds, then reconnect. Keep the backup and log if any step failed.");sigaction(SIGINT,&old_int,NULL);sigaction(SIGTERM,&old_term,NULL);sigaction(SIGPIPE,&old_pipe,NULL);close(fd);free(image);return rc;
 }

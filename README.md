@@ -6,7 +6,7 @@
 
 **A native Mac workflow for stock firmware updates on supported Eve and Dough Spectrum IPS monitors.**
 
-[Download](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest) · [Update guide](docs/UPDATE-GUIDE.md) · [Compatibility](docs/COMPATIBILITY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [UI gallery](docs/SCREENSHOTS.md) · [Contribute](CONTRIBUTING.md)
+[Download](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest) · [1.0 download guide](https://github.com/Golps/MacOS-Spectrum-Updater/blob/ab1f00b4e32ca72851a2ba18fce24c8baab954b5/docs/UPDATE-GUIDE.md) · [Compatibility](docs/COMPATIBILITY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [UI gallery](docs/SCREENSHOTS.md) · [Contribute](CONTRIBUTING.md)
 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-222222?logo=apple)
 ![Apple Silicon and Intel](https://img.shields.io/badge/architecture-Apple_Silicon_%26_Intel-007AFF)
@@ -58,11 +58,13 @@ Hub **06A4** and PD **0A.89.17.02 / 0A.89.19.02** are catalogued for these profi
 
 ## Download and open
 
+**Check your build.** The public [1.0 build 15 release](https://github.com/Golps/MacOS-Spectrum-Updater/releases/tag/v1.0.0) predates the separate physical-label prompt. Verify the monitor label yourself before continuing. The [source build guide](docs/UPDATE-GUIDE.md) covers 1.0.1 build 16, currently unreleased.
+
 1. Open [Releases](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest).
 2. Download **Spectrum-Updater-1.0-macOS.zip** and extract it.
 3. Move **Spectrum Updater.app** to Applications, if desired, and open it.
 4. Obtain the original firmware package appropriate to your monitor. Use the [vendor links and supported file list](docs/FIRMWARE.md).
-5. Follow the [step-by-step update guide](docs/UPDATE-GUIDE.md).
+5. Follow the [1.0 build 15 update guide](https://github.com/Golps/MacOS-Spectrum-Updater/blob/ab1f00b4e32ca72851a2ba18fce24c8baab954b5/docs/UPDATE-GUIDE.md).
 
 The published binary is **ad-hoc signed, not Apple-notarized**. macOS may ask you to approve it in System Settings → Privacy & Security → Open Anyway after an initial launch attempt. There is no need to disable system security globally. Alternatively, [build the app from source](docs/BUILDING.md).
 

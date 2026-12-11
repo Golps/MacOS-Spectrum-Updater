@@ -58,7 +58,7 @@ SP_TEST_PYTHON=/path/to/python3 sh test.sh
 | --- | --- |
 | `test-catalog.sh` | Release identity, model compatibility, stock-only policy |
 | `test-managed.sh` | Private backup/receipt management and scaler CLI model guards |
-| `test-ui.sh` | Offscreen light/dark layout, current-step behavior, log display/scrolling |
+| `test-ui.sh` | Offscreen light/dark layout, current-step behavior, log display/scrolling, failure actions and comparison eligibility |
 | `test-usb.sh` | VIA SPI simulation, USB CLI orchestration, native importer, model profiles |
 | `test.sh` | Above checks plus stock image corruption and scaler protocol simulations |
 
@@ -79,7 +79,7 @@ These images render the real presentation views with simulated data. The generat
 
 ```sh
 sh build.sh
-python3 tools/package_github_release.py --version 1.0
+python3 tools/package_github_release.py --version 1.0.1
 ```
 
 The tool writes the app download ZIP, SHA256 checksum file, and a JSON packaging report under gitignored `build/release/`. It verifies version, universal executables, ad-hoc signature, absence of bundled firmware, and absence of local identity/workstation paths. The archive includes the app plus concise start-here and compatibility notices.
@@ -90,7 +90,7 @@ Upload the ZIP and checksum file as release assets. The repository source belong
 
 The default GitHub Actions build job builds the universal app, runs fixture-free catalog/UI checks, and uploads the app package and test results as CI artifacts. A second required workflow downloads the hash-pinned vendor test fixtures and runs the full offline protocol/sanitizer suite on every push and pull request. Neither workflow operates a monitor.
 
-CI artifacts are not automatically published as public releases. Maintainers can run **Publish macOS release** from the Actions page, select the source branch/commit and a matching tag (for example `v1.0.0`). The workflow first downloads the pinned fixtures, builds, and runs the full offline suite with read-only repository permission. Only the final publish job receives `contents: write`, after validation succeeds.
+CI artifacts are not automatically published as public releases. Maintainers can run **Publish macOS release** from the Actions page, select the source branch/commit and a matching tag (for example `v1.0.1`). The workflow first downloads the pinned fixtures, builds, and runs the full offline suite with read-only repository permission. Only the final publish job receives `contents: write`, after validation succeeds.
 
 A release tag must match `Info.plist`, and its notes must exist at `docs/releases/<app-version>.md`. An existing release is not silently overwritten. Hardware validation remains a separate activity, regardless of CI status.
 

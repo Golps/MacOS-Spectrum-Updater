@@ -2,7 +2,7 @@
 
 [← README](../README.md) · [Compatibility](COMPATIBILITY.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
-This guide covers the **stock updater**, version 1.0, build 15. It does not describe installing custom firmware. The ES07D03 scaler route has a reported successful hardware update; hub/PD and the other model units still need physical validation.
+This guide covers the **stock updater**, unreleased source version 1.0.1, build 16. It does not describe installing custom firmware. The ES07D03 scaler route has a reported successful hardware update; hub/PD and the other model units still need physical validation.
 
 ## Before you begin
 
@@ -17,11 +17,9 @@ For hub/PD, prefer USB-B for data and HDMI/DisplayPort for video, and disconnect
 
 ## 1. Download and open the app
 
-Download the app ZIP from [GitHub Releases](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest), extract it, and open `Spectrum Updater.app`. Moving it into Applications is optional.
+For this version, [build from source](BUILDING.md). The published [1.0 build 15 download](https://github.com/Golps/MacOS-Spectrum-Updater/releases/tag/v1.0.0) uses the [earlier instructions](https://github.com/Golps/MacOS-Spectrum-Updater/blob/ab1f00b4e32ca72851a2ba18fce24c8baab954b5/docs/UPDATE-GUIDE.md) and does not ask for a separate typed model confirmation.
 
 The binary is ad-hoc signed and is not notarized by Apple. If macOS prevents opening it, first try to open it normally, then check System Settings → Privacy & Security for **Open Anyway**. The exact prompt depends on the macOS version and quarantine state. Building from source is another option.
-
-The source-code ZIP on a GitHub release is not the app download. Choose the separately attached `Spectrum-Updater-1.0-macOS.zip` asset.
 
 ## 2. Select the monitor model and firmware
 
@@ -102,6 +100,8 @@ Some supported scaler packages contain trailing secondary components that produc
 
 A successful app result confirms programming/readback, not that the monitor has finished booting the new firmware. Check the scaler version in the monitor's information screen after restart. USB firmware versions may be displayed separately, depending on its OSD firmware.
 
+Comparison is offered only for the same monitor and a matching vendor file loaded in this session. After a backup-only restore, use the completed readback result and check the monitor after restart. Reconnecting a monitor without a unique serial can make comparison unavailable.
+
 The app's optional **Compare Installed Firmware** command reads and compares the selected component. It enters maintenance; follow any cleanup/power-cycle instructions after comparison. It is not just an OSD lookup.
 
 Test normal display, wake, input switching, and USB behavior for your own use. This app installs stock firmware and makes no promise that any particular vendor release fixes a symptom.
@@ -113,6 +113,8 @@ Choose another loaded component from the firmware menu, review Connect again, co
 Do not start another component until the preceding component's power cycle is complete. The app does not perform one unattended update of all components, and it checks for already-matching firmware rather than rewriting it unnecessarily.
 
 ## If the operation stops
+
+A failed operation offers an action specific to that step. Complete any required power cycle before returning to review. Retrying a comparison only reads firmware. To retry a write, review the selection and confirmation again.
 
 Keep the complete result and identify whether it stopped **before** or **after** erase/programming began. Follow the app's cleanup and power-cycle instructions. Read [Troubleshooting](TROUBLESHOOTING.md) and [Recovery](RECOVERY.md) before retrying. Do not substitute another model's firmware or bypass an unsupported-chip error.
 

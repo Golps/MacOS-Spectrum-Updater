@@ -10,3 +10,7 @@ cat build/ui-validation/test-results.txt
 xcrun swiftc -module-cache-path build/module-cache -O src/UpdateLog.swift tests/test_update_log.swift -o build/test-update-log
 build/test-update-log > build/update-log-tests.json
 cat build/update-log-tests.json
+
+xcrun swiftc -module-cache-path build/module-cache -O src/FirmwareCatalog.swift src/ManagedBackups.swift \
+  src/UpdateWorkflow.swift tests/test_update_workflow.swift -o build/test-update-workflow
+build/test-update-workflow
