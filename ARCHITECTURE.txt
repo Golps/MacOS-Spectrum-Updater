@@ -1,4 +1,4 @@
-SPECTRUM IPS UPDATER 1.0 — IMPLEMENTED ROUTES AND VALIDATION LIMITS
+SPECTRUM IPS UPDATER 1.0.1 — IMPLEMENTED ROUTES AND VALIDATION LIMITS
 
 STOCK IMPORT
 No firmware is embedded. Exact size/SHA256 profiles accept original .bin files,
@@ -58,7 +58,9 @@ SPI geometry: Macronix C22012–C22014, Winbond EF3012–EF3014 / EF4012–EF401
 256 KiB, 512 KiB or 1 MiB, standard 4 KiB erase and 256-byte pages. Other
 profiles/configuration/status-protected flash stop before erase. No whole-chip
 erase or implicit removal of SPI protection. Transfers are at most 32 bytes.
-Busy waits are bounded; saved power-management registers are restored.
+After a write attempt, cleanup waits for idle and checks that write enable
+is clear. It requests write disable once if needed, verifies the result and
+reports failures while still attempting to restore saved registers.
 
 Two full shared-SPI reads must match. The full chip backup is created exclusively,
 read back from its open inode and durably synced with a receipt before any erase.
@@ -66,6 +68,7 @@ Layout requires a valid factory hub header/CRC8, bounded factory payload,
 consistent update header if linked, and valid VL103 identity/CRC16 at 0x20000.
 Ambiguous legacy PD layout or unknown headers stop before erase.
 
+An exact unlinked factory header and identical payload need no relocation.
 Hub update: relocate the vendor payload after the rounded factory payload;
 never overwrite factory payload, PD, recovery partition or other board bytes.
 Preserve whole-sector contents around headers, retain a factory header at 0x1800,

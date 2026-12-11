@@ -21,7 +21,7 @@ xcrun swiftc -module-cache-path build/module-cache -O -framework AppKit src/Spec
 build/render-icon build/Spectrum.iconset "build/Spectrum Updater.app/Contents/Resources/Spectrum.icns"
 for task_arch in arm64 x86_64; do
     xcrun swiftc -target "$task_arch-apple-macosx13.0" -sdk "$task_sdk_path" -module-cache-path build/module-cache -runtime-compatibility-version none \
-      -O -framework AppKit src/App.swift src/SpectrumBrand.swift src/GuidedUI.swift src/UpdateLog.swift src/FirmwareCatalog.swift src/VendorImport.swift src/ManagedBackups.swift -o "build/SpectrumUpdater-$task_arch"
+      -O -framework AppKit src/App.swift src/UpdateWorkflow.swift src/SpectrumBrand.swift src/GuidedUI.swift src/UpdateLog.swift src/FirmwareCatalog.swift src/VendorImport.swift src/ManagedBackups.swift -o "build/SpectrumUpdater-$task_arch"
 done
 sh test-catalog.sh
 xcrun lipo -create build/SpectrumUpdater-arm64 build/SpectrumUpdater-x86_64 \

@@ -10,7 +10,7 @@
 #include <sys/stat.h>
 #include <signal.h>
 #include <unistd.h>
-static void usage(void){puts("Spectrum Updater 1.0 — macOS IPS firmware tool\n"
+static void usage(void){puts("Spectrum Updater 1.0.1 — macOS IPS firmware tool\n"
 "  spectrum-updater inspect IMAGE.bin\n"
 "  spectrum-updater inspect-usb HUB_OR_PD.bin\n"
 "  spectrum-updater flash-usb HUB_OR_PD.bin --device REGISTRY_ID\n"
@@ -25,7 +25,7 @@ static void usage(void){puts("Spectrum Updater 1.0 — macOS IPS firmware tool\n
 "                   [--label-confirm ES07D03]\n"
 "  spectrum-updater restore RAW_BACKUP.bin --device REGISTRY_ID --confirm ES07D03\n"
 "                   --sha256 RAW_BACKUP_HASH --backup NEW_BACKUP.bin\n"
-"App operations use --auto-model ES07D03 instead of a manual confirmation.\n"
+"App operations use --auto-model MODEL. Both modes verify installed firmware before writes.\n"
 "Shared installed scaler images may also require --label-confirm MODEL before writing.\n"
 "Automatic model verification requires a known compatible installed scaler image.\n"
 "inspect is offline; devices reads the OS registry. backup/verify enter ISP and\n"
@@ -58,7 +58,7 @@ int main(int argc,char **argv){
     sp_image target_info=info;
     if(!backup){
         if(restore&&current_image(image,&target_info,err,sizeof err)){fprintf(stderr,"Saved backup has no valid embedded firmware.\n");free(image);return 2;}
-        if(!sp_known_model(target_info.sha256,model)){fprintf(stderr,"This target image is not in the selected IPS model catalog. Nothing sent.\n");free(image);return 2;}}
+        if(!sp_installable_model(target_info.sha256,model)){fprintf(stderr,"This target image is not in the selected IPS model catalog. Nothing sent.\n");free(image);return 2;}}
     errno=0;char *tail;unsigned long long id=strtoull(device,&tail,10);if(errno||!*device||*tail||!id){fprintf(stderr,"Invalid registry ID.\n");free(image);return 2;}
     if((flash||restore)&&(!expected||strcmp(expected,info.sha256)||!out||(flash&&!info.stock))){fprintf(stderr,"Flash/restore requires the exact SHA256, a new backup path, and a stock image for installation.\n");free(image);return 2;}
     /* Reserve an exclusive backup path before touching hardware. Defer content
@@ -83,18 +83,17 @@ int main(int argc,char **argv){
         if(sp_read(&s,SP_BASE,saved,size,progress,NULL)||sp_read(&s,SP_BASE,second,size,progress,NULL)){fprintf(stderr,"%s\n",s.error);free(second);goto free_backup;}
         if(memcmp(saved,second,size)){fprintf(stderr,"Independent FW2 reads differ; nothing erased.\n");free(second);goto free_backup;}free(second);
         sp_image installed={0};bool current_valid=current_image(saved,&installed,err,sizeof err)==0;
-        if(!current_valid&&!restore){fprintf(stderr,"Current FW2 validation failed: %s\n",err);goto free_backup;}
-        if(auto_model&&(!current_valid||!sp_known_model(installed.sha256,model))){fprintf(stderr,"Automatic model identification could not recognize the installed firmware as a known compatible IPS release. Nothing erased. Keep the current firmware and retain this log.\n");goto free_backup;}
-        if(auto_model&&sp_label_confirmation_required(installed.sha256,target_info.sha256)&&(!label_confirm||strcmp(label_confirm,model))){
+        if(!current_valid){fprintf(stderr,"Current FW2 validation failed: %s\n",err);goto free_backup;}
+        if((flash||restore||auto_model)&&!sp_known_model(installed.sha256,model)){fprintf(stderr,"Automatic model identification could not recognize the installed firmware as a known compatible IPS release. Nothing erased. Keep the current firmware and retain this log.\n");goto free_backup;}
+        if((flash||restore)&&sp_label_confirmation_required(installed.sha256,target_info.sha256)&&(!label_confirm||strcmp(label_confirm,model))){
             fprintf(stderr,"The installed scaler image is shared across multiple physical model profiles. Confirm the model printed on the monitor label with --label-confirm %s before this model-specific write. Nothing erased.\n",model);
             goto free_backup;
         }
         if(label_confirm&&strcmp(label_confirm,model)){fprintf(stderr,"Physical model label confirmation does not match the selected model. Nothing erased.\n");goto free_backup;}
-        if(auto_model)printf("Model profile verified: %s (exact compatible installed firmware match).\n",model);
-        if(current_valid)printf("Current FW2: %s, SHA256 %s\n",installed.stock?installed.stock:"unrecognized but validated container",installed.sha256);
-        else printf("Current FW2 is invalid. A complete rescue backup will be saved before restoration.\n");
+        if(flash||restore||auto_model)printf("Model profile verified: %s (exact compatible installed firmware match).\n",model);
+        printf("Current FW2: %s, SHA256 %s\n",installed.stock?installed.stock:"unrecognized but validated container",installed.sha256);
         if(sp_save_exclusive(backup?file:out,saved,size,err,sizeof err)){fprintf(stderr,"%s\n",err);goto free_backup;}char h[65];sp_sha256(saved,size,h);
-        if(backup_receipt(backup?file:out,h,current_valid?installed.sha256:"",err,sizeof err)){fprintf(stderr,"Backup receipt failed: %s\nNothing erased.\n",err);goto free_backup;}
+        if(backup_receipt(backup?file:out,h,installed.sha256,err,sizeof err)){fprintf(stderr,"Backup receipt failed: %s\nNothing erased.\n",err);goto free_backup;}
         printf("Backup: %s\nBackup bytes: %zu\nBackup SHA256: %s\n",backup?file:out,size,h);fflush(stdout);
         if(backup){rc=0;goto free_backup;}
         if((restore&&!memcmp(saved,image,size))||(!restore&&!strcmp(installed.sha256,info.sha256))){printf("Requested firmware is already installed. No erase performed.\n");rc=0;goto free_backup;}

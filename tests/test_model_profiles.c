@@ -17,5 +17,16 @@ int main(void){
  assert(!sp_known_model(pd,"ES07D03"));assert(sp_supported_model("ES07D02"));assert(!sp_supported_model(NULL));assert(!sp_known_model(NULL,"ES07D03"));
  assert(sp_known_model("5f0a7bf92119fcc5965f09985d41645a062e86fabd993de86635a515b6e92162","ES07D02"));
  assert(!sp_known_model("5f0a7bf92119fcc5965f09985d41645a062e86fabd993de86635a515b6e92162","ES07D03"));
- puts("20 model authorization checks passed; shared-image label guards and incompatible targets rejected.");
+ const char *migration[]={
+  "6f0548944344c9ef8e16a6d40eabef4872f9bfc4dab7a918d83899058e2b14bb",
+  "461993270a3a4458e38f5d10d157ce5b091bd5db2beb6baec78b708aaa61dd7a"
+ };
+ for(unsigned i=0;i<2;i++){
+  assert(sp_known_model(migration[i],"ES07D03"));
+  assert(!sp_installable_model(migration[i],"ES07D03"));
+ }
+ assert(sp_installable_model(beta,"ES07DC9"));
+ assert(!sp_installable_model(glossy,"ES07D03"));
+ assert(!sp_installable_model(NULL,"ES07D03"));
+ puts("Model checks passed, including shared-image and installed-only target guards.");
 }

@@ -63,6 +63,13 @@ static inline bool sp_known_model(const char *sha, const char *model) {
     return bit != 0 && (sp_model_mask_for_hash(sha) & bit) != 0;
 }
 
+/* Installed-only migration profiles must never become write targets,
+   including when an entire saved FW2 region is restored. */
+static inline bool sp_installable_model(const char *sha, const char *model) {
+    const sp_firmware_profile *profile = sp_profile_for_hash(sha);
+    return profile && profile->installable && (profile->models & sp_model_bit(model)) != 0;
+}
+
 static inline bool sp_supported_model(const char *model) {
     return sp_model_bit(model) != 0;
 }

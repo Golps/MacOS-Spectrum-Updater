@@ -54,6 +54,8 @@ Runtime silicon and flash checks are mandatory. The planner requires valid facto
 | `0x20000–0x28000` | Active PD partition |
 | `0x30000` | Retained PD backup region |
 
+If the active unlinked factory header and payload match the selected vendor image exactly, the hub plan is unchanged. A linked update must pass the independent update-header checks. After any attempt to enable SPI writes, bounded cleanup verifies idle status and a cleared write-enable latch before restoring controller registers. Cleanup failures are reported even when the original operation failed.
+
 A hub update preserves factory payload and PD partitions, writes payload data first and the entry chunk last, then commits update/root-link headers. A PD update changes only its permitted partition and preserves adjacent hub/backup data. Before each erase, the sector is rechecked against the saved snapshot; programming/readback is bounded and final verification compares the complete SPI plan.
 
 The component planner also rejects handcrafted plans that change forbidden bytes. No whole-chip erase or implicit SPI protection removal is implemented.

@@ -1,4 +1,4 @@
-SPECTRUM IPS UPDATER 1.0 — macOS 13+, Apple Silicon / Intel
+SPECTRUM IPS UPDATER 1.0.1 — macOS 13+, Apple Silicon / Intel
 
 1. Connect the monitor's USB data cable directly to your Mac. In the monitor's
    Select USB hub source setting, select that upstream port. For hub/PD updates,
@@ -10,7 +10,8 @@ SPECTRUM IPS UPDATER 1.0 — macOS 13+, Apple Silicon / Intel
 3. Choose the original vendor ZIP, firmware .bin, or USB installer .exe. ZIPs
    are unpacked automatically. A USB package loads both hub and PD files.
    The Windows installer is never executed. Firmware is not bundled with the app.
-4. Check the selected component and version, then click Install. The tool checks
+4. Review the component, continue to Install and confirm the physical label
+   when prompted. The tool checks
    the installed scaler/profile and, for USB updates, the paired hub controller,
    chip and shared-flash layout. It saves a durable verified backup before erase.
    Keep the Mac awake, with power and USB connected, until it finishes.
@@ -28,7 +29,7 @@ update component; omitting that stage for Beta03 is expected.
 Supported profiles: ES07D03 (4K 144 Hz matte), ES07DC9 (4K 144 Hz glossy),
 ES07E30 (4K 144 Hz Gorilla Glass), and ES07D02 (QHD 280 Hz matte).
 All four are listed in the model menu. Exact release and chip
-coverage is in Source/spectrum-macos-updater/ARCHITECTURE.txt. Unrecognized
+coverage is in the compatibility guide linked below. Unrecognized
 installed firmware or hardware stops before erase. ES07DCA has no verified
 release profile in this build; OLED models use different routes and are excluded.
 
@@ -50,10 +51,11 @@ Open Anyway. Do not disable system security globally.
 
 4K firmware: https://dough.tech/products/spectrum-4k-144hz
 QHD firmware: https://www.reddit.com/r/doughcommunity/comments/15etlh9/firmware/
-Follow the published update guide at https://github.com/Golps/MacOS-Spectrum-Updater/blob/main/docs/UPDATE-GUIDE.md
+Update guide https://github.com/Golps/MacOS-Spectrum-Updater/blob/main/docs/UPDATE-GUIDE.md
+Compatibility https://github.com/Golps/MacOS-Spectrum-Updater/blob/main/docs/COMPATIBILITY.md
 No monitor operation is performed merely by opening the app or reading this guide.
 
-UI revision — build 15
+UI revision — build 16
 The entire workflow fits on one page; only the diagnostics log scrolls.
 Connection polling updates the screen only when the connection changes.
 The flat step indicator uses a progress line and completion checks, without button backgrounds.

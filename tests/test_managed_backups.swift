@@ -42,6 +42,17 @@ enum ManagedBackupTests {
             require(saved != nil && saved.sha256 == rawHash && saved.sourceFirmwareSHA256 == FirmwareCatalog.beta03.sha256)
             require(try ManagedBackups.list(for: monitor, root: root).map(\.id) == [pending.id])
         }
+        try check("installed-only backups are retained but unavailable for restore") {
+            let index = root.appendingPathComponent(saved.id + ".json")
+            let original = try Data(contentsOf: index)
+            defer { try? original.write(to: index) }
+            let legacy = "6f0548944344c9ef8e16a6d40eabef4872f9bfc4dab7a918d83899058e2b14bb"
+            let record = String(decoding: original, as: UTF8.self)
+                .replacingOccurrences(of: FirmwareCatalog.beta03.sha256, with: legacy)
+            try Data(record.utf8).write(to: index)
+            require(try ManagedBackups.list(for: monitor, root: root).isEmpty)
+            require(FileManager.default.fileExists(atPath: pending.url.path))
+        }
         try check("serial matches across reconnection and port change") {
             require(try ManagedBackups.validateForRestore(saved, monitor: reconnected, root: root) == pending.url)
         }

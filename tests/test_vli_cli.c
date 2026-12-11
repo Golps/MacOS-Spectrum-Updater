@@ -41,7 +41,11 @@ int main(int argc,char **argv){CHECK(argc==6);char err[256],dir[]="build/usb-cli
  CHECK(invoke("flash-usb",argv[3],"ES07D03",info.sha256,backup)==0);CHECK(!writes);clear(backup);
  CHECK(invoke("verify-usb",argv[3],"ES07D03",info.sha256,backup)==0);CHECK(!writes);
  CHECK(invoke("verify-usb",argv[4],"ES07D03",info.sha256,backup)==1);CHECK(!writes);
- CHECK(!sp_vli_validate(hub,hn,&info,err,sizeof err));CHECK(invoke("flash-usb",argv[2],"ES07D03",info.sha256,backup)==0);CHECK(writes==1);clear(backup);
+ CHECK(!sp_vli_validate(hub,hn,&info,err,sizeof err));
+ CHECK(invoke("verify-usb",argv[2],"ES07D03",info.sha256,backup)==0);CHECK(!writes);
+ CHECK(invoke("flash-usb",argv[2],"ES07D03",info.sha256,backup)==0);CHECK(!writes);clear(backup);
+ spi[0x2000]^=1;
+ CHECK(invoke("flash-usb",argv[2],"ES07D03",info.sha256,backup)==0);CHECK(writes==1);clear(backup);
  CHECK(invoke("verify-usb",argv[2],"ES07D03",info.sha256,backup)==0);CHECK(!writes);
  f=fopen(argv[5],"w");CHECK(f);fprintf(f,"{\"scenarios_passed\":%u,\"assertions\":%u,\"hardware_access\":false}\n",cases,checks);CHECK(!fclose(f));free(simage);free(hub);free(pd);free(old);free(scaler);free(spi);CHECK(!rmdir(dir));return 0;
 }

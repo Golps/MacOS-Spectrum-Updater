@@ -165,7 +165,8 @@ enum ManagedBackups {
                 guard let data = try? readPrivate(path, maximumBytes: 16 * 1024), let item = try? decoder.decode(SavedBackup.self, from: data),
                       UUID(uuidString: item.id) != nil, path.lastPathComponent == item.id + ".json",
                       item.monitorSerial == monitor.serial, item.monitorProduct == monitor.product,
-                      item.bytes == rawByteCount, validHash(item.sha256), validHash(item.sourceFirmwareSHA256),
+                      item.bytes == rawByteCount, validHash(item.sha256),
+                      isStockScaler(item.sourceFirmwareSHA256),
                       FileManager.default.fileExists(atPath: location.appendingPathComponent(item.id + ".bin").path) else { return nil }
                 return item
             }.sorted { $0.createdAt > $1.createdAt }
@@ -175,7 +176,7 @@ enum ManagedBackups {
         guard usableSerial(monitor.serial) else { throw ManagedBackupError.identityUnavailable }
         guard saved.monitorSerial == monitor.serial, saved.monitorProduct == monitor.product else { throw ManagedBackupError.wrongMonitor }
         guard UUID(uuidString: saved.id) != nil, saved.bytes == rawByteCount,
-              validHash(saved.sha256), validHash(saved.sourceFirmwareSHA256) else { throw ManagedBackupError.invalidRecord }
+              validHash(saved.sha256), isStockScaler(saved.sourceFirmwareSHA256) else { throw ManagedBackupError.invalidRecord }
         let url = try directory(root: root).appendingPathComponent(saved.id + ".bin")
         let raw = try readRaw(url)
         guard hash(raw) == saved.sha256, try embeddedImageHash(raw) == saved.sourceFirmwareSHA256 else { throw ManagedBackupError.integrityFailed }
@@ -187,6 +188,9 @@ enum ManagedBackups {
         let digits = normalized.filter { $0.isLetter || $0.isNumber }
         return !normalized.isEmpty && !digits.isEmpty && !digits.allSatisfy({ $0 == "0" })
             && digits != "0000000000000001" && !digits.allSatisfy({ $0 == "f" }) && !["unknown", "none", "null", "n/a"].contains(normalized)
+    }
+    private static func isStockScaler(_ hash: String) -> Bool {
+        FirmwareCatalog.entries.contains { $0.component == .scaler && $0.sha256 == hash }
     }
     private static func validHash(_ value: String) -> Bool {
         value.count == 64 && value.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }

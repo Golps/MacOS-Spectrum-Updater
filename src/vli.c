@@ -40,6 +40,11 @@ int sp_vli_plan(const uint8_t *saved,size_t capacity,const uint8_t *file,size_t 
     }
     memcpy(planned,saved,capacity);
     if(info->kind==SP_VLI_PD){memcpy(planned+SP_VLI_PD_BASE,file,n);return 0;}
+    /* An unlinked, exact factory image is already active. A linked update
+       can override it, so never infer the active version from factory bytes
+       alone when a link is present. All layout checks above still apply. */
+    if(root[29]==0xff && !memcmp(root,file,32) &&
+       !memcmp(saved+hdr_addr(root),file+info->payload_offset,info->payload_bytes))return 0;
     uint32_t start=0x2000+((hdr_size(root)+0xfff)&~0xfffu);
     uint32_t bytes=info->payload_bytes;
     if(start>=SP_VLI_PD_BASE||((bytes+0xfff)&~0xfffu)>SP_VLI_PD_BASE-start)return fail(err,z,"Hub update overlaps PD firmware. Nothing erased.");
@@ -58,13 +63,27 @@ static int reg_read(sp_vli_session *s,uint16_t a,uint8_t *v){return req(s,0xc0,(
 static int reg_write(sp_vli_session *s,uint16_t a,uint8_t v){return req(s,0x40,(uint8_t)(a>>8),a&0xff,v,NULL,0);}
 static const uint16_t regs[4]={0xf8a2,0xf832,0xf920,0xf836};
 static int status(sp_vli_session *s,uint8_t *v){return req(s,0xc0,0xc1,5,0,v,1);}
-static int idle(sp_vli_session *s){uint64_t start=s->io.clock_ms(s->io.context);unsigned consecutive=0;
+static int wait_idle(sp_vli_session *s,bool cleanup){
+    uint64_t start=s->io.clock_ms(s->io.context);
+    unsigned consecutive=0;
+    bool disable_sent=false;
     for(unsigned i=0;i<1000;i++){uint8_t v;if(status(s,&v))return -1;
         if(v&0xfc)return fail(s->error,sizeof s->error,"SPI status contains protection/configuration bits; update stopped.");
+        /* A failed transfer after WREN may leave WEL set. Only send WRDI
+           when not busy, once, and require three subsequent clear reads. */
+        if(cleanup && v==2 && !disable_sent){
+            if(req(s,0x40,0xd1,0x04,0,NULL,0))return -1;
+            disable_sent=true;
+        }
         consecutive=(v&3)?0:consecutive+1;if(consecutive==3)return 0;
-        if(s->io.clock_ms(s->io.context)-start>=10000)break;s->io.sleep_ms(s->io.context,10);
-    }return fail(s->error,sizeof s->error,"Shared SPI busy timeout. Do not disconnect until cleanup finishes.");
+        if(s->io.clock_ms(s->io.context)-start>=10000)break;
+        s->io.sleep_ms(s->io.context,10);
+    }
+    return fail(s->error,sizeof s->error,cleanup ?
+        "Shared SPI cleanup could not confirm idle and write-disabled state." :
+        "Shared SPI busy timeout. Do not disconnect until cleanup finishes.");
 }
+static int idle(sp_vli_session *s){return wait_idle(s,false);}
 int sp_vli_begin(sp_vli_session *s){
     if(!s||!s->io.control||!s->io.clock_ms||!s->io.sleep_ms)return -1;
     uint8_t version,id1,id2,pkg;
@@ -77,14 +96,25 @@ int sp_vli_begin(sp_vli_session *s){
     if(!maker||id[2]<0x12||id[2]>0x14){snprintf(s->error,sizeof s->error,"Shared-SPI JEDEC %02X%02X%02X has no supported 4-KiB profile. Nothing erased.",id[0],id[1],id[2]);return -1;}
     s->capacity=1u<<id[2];if(idle(s))return -1;s->ready=true;return 0;
 }
-int sp_vli_finish(sp_vli_session *s){s->ready=false;for(int i=3;i>=0;i--)if(s->register_saved[i]){if(reg_write(s,regs[i],s->registers[i]))s->cleanup_errors++;s->register_saved[i]=false;}return s->cleanup_errors?-1:0;}
+int sp_vli_finish(sp_vli_session *s){
+    char primary[sizeof s->error];
+    snprintf(primary,sizeof primary,"%s",s->error);
+    if(s->ready && s->write_attempted && wait_idle(s,true))s->cleanup_errors++;
+    s->ready=false;
+    for(int i=3;i>=0;i--)if(s->register_saved[i]){
+        if(reg_write(s,regs[i],s->registers[i]))s->cleanup_errors++;
+        s->register_saved[i]=false;
+    }
+    if(primary[0])snprintf(s->error,sizeof s->error,"%s",primary);
+    return s->cleanup_errors?-1:0;
+}
 static uint16_t addr_value(uint32_t a,uint8_t command){return (uint16_t)(((a>>8)&0xff00)|command);}
 static uint16_t addr_index(uint32_t a){return (uint16_t)(((a<<8)&0xff00)|((a>>8)&0xff));}
 int sp_vli_read(sp_vli_session *s,uint32_t start,uint8_t *data,size_t n,sp_progress progress,void *ctx){
     if(!s->ready||!data||start>s->capacity||n>s->capacity-start)return fail(s->error,sizeof s->error,"Shared-SPI read outside the identified flash.");
     for(size_t done=0;done<n;){uint16_t amount=(uint16_t)((n-done)>32?32:n-done);uint32_t a=start+(uint32_t)done;if(req(s,0xc0,0xc4,addr_value(a,3),addr_index(a),data+done,amount))return -1;done+=amount;if(progress&&(done%4096==0||done==n))progress(ctx,"Reading",(uint32_t)done,(uint32_t)n);}return 0;
 }
-static int wren(sp_vli_session *s){if(req(s,0x40,0xd1,6,0,NULL,0))return -1;uint8_t v;if(status(s,&v))return -1;if(v!=2)return fail(s->error,sizeof s->error,"SPI write-enable did not latch cleanly. Nothing further written.");return 0;}
+static int wren(sp_vli_session *s){s->write_attempted=true;if(req(s,0x40,0xd1,6,0,NULL,0))return -1;uint8_t v;if(status(s,&v))return -1;if(v!=2)return fail(s->error,sizeof s->error,"SPI write-enable did not latch cleanly. Nothing further written.");return 0;}
 static bool all_ff(const uint8_t *p,size_t n){for(size_t i=0;i<n;i++)if(p[i]!=0xff)return false;return true;}
 static int write32(sp_vli_session *s,uint32_t a,const uint8_t *p){
     if(all_ff(p,32))return 0;

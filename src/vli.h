@@ -15,7 +15,7 @@ typedef struct {
     sp_transport io;
     char error[256];
     uint8_t jedec[3], registers[4];
-    bool register_saved[4], ready;
+    bool register_saved[4], ready, write_attempted;
     uint32_t capacity;
     unsigned cleanup_errors;
 } sp_vli_session;

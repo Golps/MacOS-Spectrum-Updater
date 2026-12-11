@@ -22,6 +22,8 @@ A scaler backup covers the complete 4 MiB FW2 window, not the whole scaler chip.
 
 The GUI offers only backups whose integrity and metadata match the selected monitor with a usable unique USB serial number. Placeholder serials are not adequate identification, and the USB port/location is not used as a substitute. Consequently, some units will have retained backups but no GUI restore choice.
 
+The same installed-image and stock-target gates apply to CLI and GUI writes. Backups of historical development firmware remain available as records only. The app can recognize those installed versions for migration to stock.
+
 A restore is an actual maintenance/write operation. It performs profile checks, creates a new pre-restore backup, restores the FW2 contents, and verifies the written result. It needs stable power/data and the instructed power cycle.
 
 ## Reverting to a vendor release
