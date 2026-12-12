@@ -17,7 +17,18 @@ struct FirmwareRelease: Identifiable, Equatable {
     let filename: String
     let byteCount: Int
     let models: [String]
-    var displayVersion: String { version }
+    var displayVersion: String { title }
+    var selectionTitle: String { component == .scaler ? "Scaler · \(title)" : title }
+    var displaySummary: String {
+        if id == "none" { return "Use the original vendor ZIP, BIN or USB installer. Firmware is supplied separately." }
+        let detail = component == .hub || version == title ? "" : "Version \(version) · "
+        switch component {
+        case .hub: return "Updates the USB hub. Power Delivery is a separate update."
+        case .pd: return detail + "Updates Power Delivery and preserves the hub firmware."
+        case .scaler:
+            return detail + "Includes the packaged HDMI and bridge updates."
+        }
+    }
     var component: UpdateComponent { id.hasPrefix("hub-") ? .hub : id.hasPrefix("pd-") ? .pd : .scaler }
     var canFlash: Bool { !models.isEmpty }
 }

@@ -44,11 +44,8 @@ enum GuidedUITests {
                     view.topAnchor.constraint(equalTo: host.topAnchor),
                     view.bottomAnchor.constraint(equalTo: host.bottomAnchor)
                 ])
-                view.firmwarePopup.addItems(withTitles: ["Scaler + included HDMI/bridge · V108 Beta 3", "USB hub · 06A4", "USB-C / Power Delivery · 19.02"])
-                view.firmwarePopup.isHidden = false
-                view.componentsLabel.stringValue = "Scaler + included HDMI/bridge: V108 Beta 3\nUSB hub: USB hub 06A4\nUSB-C / Power Delivery: USB-C / PD 19.02"
-                view.firmwareName.stringValue = "Monitor version: D03.V108T"
-                view.firmwareSummary.stringValue = "Vendor scaler package for ES07D03, ES07DC9 and ES07E30."
+                let sample = FirmwareCatalog.beta03
+                view.setFirmware(sample, loaded: [sample] + FirmwareCatalog.entries.filter { ["hub-06a4", "pd-1902"].contains($0.id) })
                 view.setConnections(["Spectrum monitor"], selectedIndex: 0)
                 require(view.connectionLabel.stringValue == "Spectrum monitor detected over USB", "connection names identify the monitor instead of the internal billboard")
                 require(view.devicePopup.isHidden, "a single connection needs no selection")
@@ -60,7 +57,7 @@ enum GuidedUITests {
                 require(!view.detailsScroll.isHidden, "diagnostics are always visible")
                 require(!descendants(view).compactMap { $0 as? NSButton }.contains { $0.title == "Hide Log" || $0.title == "Show Log" }, "no log visibility controls")
                 require(view.steps.allSatisfy { descendants($0).allSatisfy { !($0 is NSControl) || $0 is NSTextField } }, "steps are informational rather than buttons")
-                view.present(GuidedPresentation(step: 3, title: "Ready to install Beta03", message: "Click Install to begin. A verified backup will be saved automatically. Keep monitor power and USB connected until installation finishes.", primaryTitle: "Install Beta03", primaryEnabled: true))
+                view.present(.ready(sample, enabled: true))
                 require(view.primaryButton.isEnabled, "ready state enables the primary action")
                 require(view.steps[2].isHighlighted && !view.steps[0].isHighlighted && !view.steps[1].isHighlighted && !view.steps[3].isHighlighted, "ready to install highlights only Install")
                 host.layoutSubtreeIfNeeded()
@@ -99,7 +96,7 @@ enum GuidedUITests {
                 let originalItems = view.devicePopup.itemArray
                 view.setConnections(["Spectrum monitor"], selectedIndex: 0)
                 require(zip(originalItems, view.devicePopup.itemArray).allSatisfy { $0 === $1 }, "unchanged discovery preserves popup items without rebuilding")
-                view.present(GuidedPresentation(step: 3, title: "Ready to install Beta03", message: "Click Install to begin. A verified backup will be saved automatically. Keep monitor power and USB connected until installation finishes.", primaryTitle: "Install Beta03", primaryEnabled: true))
+                view.present(.ready(sample, enabled: true))
                 require(!view.needsLayout, "identical presentation does not invalidate layout")
                 let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
                 appearance.performAsCurrentDrawingAppearance { view.cacheDisplay(in: view.bounds, to: bitmap) }
@@ -115,10 +112,10 @@ enum GuidedUITests {
                 view.log.scrollToEndOfDocument(nil)
                 view.append("Another firmware read arrived\n")
                 require(view.detailsScroll.contentView.bounds.maxY >= view.log.bounds.maxY - 30, "logs follow new entries when already at the bottom")
-                view.present(GuidedPresentation(step: 3, title: "Installing D03.V108T", message: "Keep monitor power and USB connected.", activity: "Installing the selected firmware · 38% of this step", primaryTitle: "Please Wait…", primaryEnabled: true, running: true, progress: 38))
+                view.present(GuidedPresentation(step: 3, title: "Installing V108 Beta 3", message: "Keep monitor power and USB connected.", activity: "Installing the selected firmware · 38% of this step", primaryTitle: "Please Wait…", primaryEnabled: true, running: true, progress: 38))
                 require(!view.primaryButton.isEnabled && !view.firmwarePopup.isEnabled && !view.devicePopup.isEnabled && !view.restoreButton.isEnabled, "running state blocks write and selection actions")
                 require(!view.progress.isIndeterminate && view.progress.doubleValue == 38, "phase progress is displayed")
-                view.present(GuidedPresentation(step: 4, title: "D03.V108T installed", message: "Unplug the monitor’s DC power for at least 10 seconds. If Processing update appears, wait until it finishes and power-cycle again.", primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: true))
+                view.present(GuidedPresentation(step: 4, title: "V108 Beta 3 installed", message: "Unplug the monitor’s DC power for at least 10 seconds. If Processing update appears, wait until it finishes and power-cycle again.", primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: true))
                 require(view.primaryButton.isEnabled && view.progress.isHidden, "finish state gives the next action")
                 for state in [
                     GuidedPresentation(step: 1, title: "Choose your firmware", message: "Select the model on your monitor’s label, then choose the original vendor ZIP, .bin, or USB installer. USB packages load both hub and PD updates. Scaler packages include their HDMI/bridge update.", primaryTitle: "Choose Firmware File…", primaryEnabled: true),
@@ -137,6 +134,39 @@ enum GuidedUITests {
                 }
                 host.layoutSubtreeIfNeeded()
                 require(!view.detailsScroll.isHidden, "diagnostics stay visible after finishing")
+                let beta = FirmwareCatalog.beta03
+                let loaded = [beta] + FirmwareCatalog.entries.filter { ["hub-06a4", "pd-1902"].contains($0.id) }
+                view.setFirmware(beta, loaded: loaded)
+                require(view.firmwarePopup.itemTitles == ["Scaler · V108 Beta 3", "USB hub 06A4", "USB-C / PD 19.02"], "each component is named once")
+                require(view.firmwareSummary.stringValue.contains("D03.V108T"), "technical identifier remains visible")
+                require(!view.componentsLabel.stringValue.contains(beta.title), "selected file is not repeated")
+                view.present(.ready(beta, enabled: true))
+                require(view.primaryButton.title == "Install V108 Beta 3", "use the name the user chose")
+                view.setBackupHint(connected: true, unique: false, available: false)
+                require(view.backupLabel.stringValue.contains("vendor file"), "explain alternative for anonymous monitors")
+                view.setBackupHint(connected: true, unique: true, available: false)
+                require(view.backupLabel.stringValue.contains("No matching"), "explain unavailable restore")
+                view.setConnections(["Monitor A", "Monitor B"], selectedIndex: 1)
+                view.present(.restart(title: "USB hub 06A4 installed", result: "Verified", scaler: false, enabled: true))
+                require(!view.phaseMessage.stringValue.contains("Processing update"), "USB instructions are specific")
+                let restart = GuidedPresentation.restart(title: "V108 Beta 3 installed", result: "Verified", scaler: true, beta03: true, enabled: true)
+                require(restart.message.contains("10 seconds") && restart.message.contains("No second"), "Beta 3 needs one power cycle")
+                require(GuidedPresentation.restart(title: "V108 installed", result: "Verified", scaler: true, enabled: true).message.contains("Processing update"), "keep secondary instructions for other scalers")
+                view.present(.complete(title: "V108 Beta 3 installed", result: "Verified", hasChoices: true))
+                require(view.primaryButton.isHidden && !view.primaryButton.isEnabled && view.primaryButton.keyEquivalent.isEmpty, "completion cannot default to another install")
+                require(view.firmwarePopup.isEnabled && view.importButton.isEnabled && view.phaseMessage.stringValue.contains("close the app"), "finish or change component directly")
+                require(view.showBackupsButton.isEnabled && !view.showBackupsButton.isHidden, "backup folder is available independently of restore")
+                view.present(GuidedPresentation(step: 3, title: "Verification failed", message: "The written data could not be confirmed. Keep the backup and log. Review recovery guidance before retrying.\n\nMaintenance ended. Unplug monitor DC power for 10 seconds, then reconnect before continuing.", primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: true))
+                host.layoutSubtreeIfNeeded()
+                for control in [view.primaryButton, view.showBackupsButton, view.restoreButton, view.compareButton] {
+                    let rect = view.convert(control.bounds, from: control)
+                    require(rect.minX >= -1 && rect.maxX <= width+1 && rect.maxY < 740, "action fits in error layout")
+                }
+                require(view.convert(view.detailsScroll.bounds, from: view.detailsScroll).maxY <= 741, "diagnostics fit after errors")
+                view.present(.ready(beta, enabled: true))
+                require(!view.primaryButton.isHidden && view.primaryButton.keyEquivalent == "\r", "normal keyboard shortcut restored")
+                view.setFirmware(beta, loaded: [beta])
+                require(view.firmwarePopup.isHidden && !view.firmwareName.isHidden && view.componentsLabel.isHidden, "single file needs no menu")
             }
         }
         print("\(checks) guided UI checks passed. Four light/dark offscreen renderings saved. No monitor operations or app launch.")

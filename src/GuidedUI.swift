@@ -23,6 +23,23 @@ struct GuidedPresentation: Equatable {
     var primaryEnabled = false
     var running = false
     var progress: Double? = nil
+    var finished = false
+
+    static func ready(_ release: FirmwareRelease, enabled: Bool) -> Self {
+        let usb = release.component == .scaler ? "" : " Disconnect USB accessories and power the Mac independently."
+        return Self(step: 3, title: "Ready to install \(release.displayVersion)", message: "A verified backup will be saved first. Keep monitor power and USB connected." + usb, primaryTitle: "Install \(release.displayVersion)", primaryEnabled: enabled)
+    }
+
+    static func restart(title: String, result: String, scaler: Bool, beta03: Bool = false, enabled: Bool) -> Self {
+        let extra = beta03 ? " No second power cycle is expected for V108 Beta 3." :
+            scaler ? " If “Processing update” appears, wait for it to finish and repeat the power cycle." : ""
+        return Self(step: 4, title: title, message: "Unplug the monitor’s DC power for at least 10 seconds, then reconnect it. Leave USB connected." + extra, activity: result, primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: enabled)
+    }
+
+    static func complete(title: String, result: String, hasChoices: Bool) -> Self {
+        let next = hasChoices ? "select another component from the firmware menu" : "choose another firmware file"
+        return Self(step: 4, title: title, message: "\(result)\n\nCheck the version on the monitor. You can close the app or \(next).", primaryTitle: "", finished: true)
+    }
 }
 
 final class GuidedUpdaterView: NSView {
@@ -41,6 +58,7 @@ final class GuidedUpdaterView: NSView {
     let activityLabel = GuidedUpdaterView.label("", size: 12)
     let primaryButton = NSButton(title: "Checking…", target: nil, action: nil)
     let recoveryButton = NSButton(title: "Use Beta 3 Fallback", target: nil, action: nil)
+    let showBackupsButton = NSButton(title: "Show Backups in Finder", target: nil, action: nil)
     let restoreButton = NSButton(title: "Restore Saved Backup", target: nil, action: nil)
     let compareButton = NSButton(title: "Compare Installed Firmware", target: nil, action: nil)
     let backupPopup = NSPopUpButton()
@@ -157,6 +175,7 @@ final class GuidedUpdaterView: NSView {
         recover.spacing = 12
         recover.distribution = .fillEqually
         recover.addArrangedSubview(recoveryButton)
+        recover.addArrangedSubview(showBackupsButton)
         recover.addArrangedSubview(restoreButton)
         recover.addArrangedSubview(compareButton)
         recoveryButton.isHidden = true
@@ -198,7 +217,7 @@ final class GuidedUpdaterView: NSView {
         addFullWidth(detailsScroll)
         detailsHeight = detailsScroll.heightAnchor.constraint(equalToConstant: 130)
         detailsHeight.isActive = true
-        for button in [refreshButton, recoveryButton, restoreButton, compareButton, copyButton] {
+        for button in [refreshButton, recoveryButton, showBackupsButton, restoreButton, compareButton, copyButton] {
             button.bezelStyle = .rounded
         }
         applyColors()
@@ -301,6 +320,38 @@ final class GuidedUpdaterView: NSView {
         if follow { log.scrollRangeToVisible(NSRange(location: storage.length, length: 0)) }
         else { clip.scroll(to: previousOrigin); detailsScroll.reflectScrolledClipView(clip) }
     }
+    func setFirmware(_ release: FirmwareRelease, loaded: [FirmwareRelease]) {
+        let titles = loaded.map(\.selectionTitle)
+        if firmwarePopup.itemTitles != titles {
+            firmwarePopup.removeAllItems()
+            firmwarePopup.addItems(withTitles: titles)
+        }
+        if let index = loaded.firstIndex(of: release) { firmwarePopup.selectItem(at: index) }
+        let menu = loaded.count > 1 && loaded.contains(release)
+        firmwarePopup.isHidden = !menu
+        firmwarePopup.setAccessibilityLabel("Component to update")
+        firmwareName.isHidden = menu
+        firmwareName.stringValue = release.id == "none" ? "No firmware selected" : release.selectionTitle
+        firmwareSummary.stringValue = release.displaySummary
+        let others = loaded.filter { $0.id != release.id }.map(\.selectionTitle)
+        componentsLabel.isHidden = others.isEmpty
+        componentsLabel.stringValue = others.isEmpty ? "" : "Also loaded\n" + others.joined(separator: "\n")
+    }
+
+    func setBackupHint(connected: Bool, unique: Bool, available: Bool, unavailable: Bool = false) {
+        if unavailable {
+            backupLabel.stringValue = "Couldn’t read saved backups. Check Diagnostics for details."
+        } else if !connected {
+            backupLabel.stringValue = "Backups stay on this Mac. Select a connected monitor to check for matching scaler backups."
+        } else if !unique {
+            backupLabel.stringValue = "No unique USB serial. Backups are saved, but reverting requires a compatible vendor file."
+        } else if !available {
+            backupLabel.stringValue = "No matching scaler backup yet. USB backups are saved for diagnosis only."
+        } else {
+            backupLabel.stringValue = "Only matching scaler backups can be restored. USB backups are saved for diagnosis only."
+        }
+    }
+
     func setConnections(_ descriptions: [String], selectedIndex: Int?) {
         guard !hasConnections || descriptions != lastConnections || selectedIndex != lastSelection else { return }
         hasConnections = true
@@ -338,6 +389,9 @@ final class GuidedUpdaterView: NSView {
         activityLabel.stringValue = state.activity
         activityLabel.isHidden = state.activity.isEmpty
         primaryButton.title = state.primaryTitle
+        primaryButton.keyEquivalent = state.finished ? "" : "\r"
+        primaryButton.isHidden = state.finished
+        showBackupsButton.isEnabled = !state.running
         primaryButton.isEnabled = state.primaryEnabled && !state.running
         firmwarePopup.isEnabled = !state.running
         importButton.isEnabled = !state.running

@@ -2,7 +2,7 @@
 
 [← README](../README.md) · [Compatibility](COMPATIBILITY.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
-This guide covers the **stock updater**, unreleased source version 1.0.1, build 16. It does not describe installing custom firmware. The ES07D03 scaler route has a reported successful hardware update; hub/PD and the other model units still need physical validation.
+This guide covers the **stock updater**, version 1.0.1, build 16. It does not describe installing custom firmware. The ES07D03 scaler route has a reported successful hardware update; hub/PD and the other model units still need physical validation.
 
 ## Before you begin
 
@@ -17,7 +17,7 @@ For hub/PD, prefer USB-B for data and HDMI/DisplayPort for video, and disconnect
 
 ## 1. Download and open the app
 
-For this version, [build from source](BUILDING.md). The published [1.0 build 15 download](https://github.com/Golps/MacOS-Spectrum-Updater/releases/tag/v1.0.0) uses the [earlier instructions](https://github.com/Golps/MacOS-Spectrum-Updater/blob/ab1f00b4e32ca72851a2ba18fce24c8baab954b5/docs/UPDATE-GUIDE.md) and does not ask for a separate typed model confirmation.
+Download [Spectrum-Updater-1.0.1-macOS.zip](https://github.com/Golps/MacOS-Spectrum-Updater/releases/download/v1.0.1/Spectrum-Updater-1.0.1-macOS.zip), extract it and open **Spectrum Updater.app**. You can also [build from source](BUILDING.md).
 
 The binary is ad-hoc signed and is not notarized by Apple. If macOS prevents opening it, first try to open it normally, then check System Settings → Privacy & Security for **Open Anyway**. The exact prompt depends on the macOS version and quarantine state. Building from source is another option.
 
@@ -30,7 +30,7 @@ At startup, **Select monitor** is the only highlighted step.
 1. Select the model printed on your monitor label.
 2. Click **Choose Firmware File…**.
 3. Select an original supported vendor ZIP, `.bin`, or USB installer `.exe`.
-4. Check the recognized version and component shown in the app.
+4. Check the recognized component and version. For example, **V108 Beta 3** is the release name and **D03.V108T** is its technical identifier.
 
 ZIPs are unpacked automatically. Supported USB installers are parsed as data, never executed, and load both the USB hub and PD files. The app stores private temporary snapshots of imported firmware and checks them before use. Normal app termination removes those snapshots.
 
@@ -54,7 +54,7 @@ USB discovery reads the macOS registry. It does not enter ISP mode or read/modif
 
 ![Ready to install screen](assets/03-ready-dark.png)
 
-Click **Install** for the selected component and read the confirmation. For scaler firmware, the app first asks you to type the model from the monitor’s physical label. This is intentionally independent of the model selected in the app: some stock scaler images are shared by multiple physical models, so installed firmware alone cannot always identify the label uniquely. The following dialog names the chosen firmware and explains power/connection requirements.
+Click **Install** for the selected component and read the confirmation. For scaler firmware, the app first asks you to type the model from the monitor’s physical label. This is intentionally independent of the model selected in the app: some stock scaler images are shared by multiple physical models, so installed firmware alone cannot always identify the label uniquely. The following dialog shows the model, component, version and available physical test evidence. Check these before choosing **Back Up and Install**.
 
 After confirmation, the engine:
 
@@ -98,6 +98,10 @@ Some supported scaler packages contain trailing secondary components that produc
 
 ## 7. Check the result
 
+![Completed update](assets/06-complete-dark.png)
+
+You can close the app after finishing the power cycle. To continue, choose another component or file directly on the left. No extra confirmation is needed to finish.
+
 A successful app result confirms programming/readback, not that the monitor has finished booting the new firmware. Check the scaler version in the monitor's information screen after restart. USB firmware versions may be displayed separately, depending on its OSD firmware.
 
 Comparison is offered only for the same monitor and a matching vendor file loaded in this session. After a backup-only restore, use the completed readback result and check the monitor after restart. Reconnecting a monitor without a unique serial can make comparison unavailable.
@@ -113,6 +117,10 @@ Choose another loaded component from the firmware menu, review Connect again, co
 Do not start another component until the preceding component's power cycle is complete. The app does not perform one unattended update of all components, and it checks for already-matching firmware rather than rewriting it unnecessarily.
 
 ## If the operation stops
+
+![Verification error and recovery advice](assets/07-error-dark.png)
+
+**Show Backups in Finder** opens the local backup folder. The app can restore a matching scaler backup when it can uniquely identify the monitor. USB backups are retained for diagnosis. If your monitor lacks a unique serial, use a compatible vendor file to revert.
 
 A failed operation offers an action specific to that step. Complete any required power cycle before returning to review. Retrying a comparison only reads firmware. To retry a write, review the selection and confirmation again.
 

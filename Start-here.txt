@@ -11,14 +11,14 @@ SPECTRUM IPS UPDATER 1.0.1 — macOS 13+, Apple Silicon / Intel
    are unpacked automatically. A USB package loads both hub and PD files.
    The Windows installer is never executed. Firmware is not bundled with the app.
 4. Review the component, continue to Install and confirm the physical label
-   when prompted. The tool checks
-   the installed scaler/profile and, for USB updates, the paired hub controller,
+   when prompted. Check the model, component and version before confirming.
+   The tool checks the installed scaler/profile and, for USB updates, the paired hub controller,
    chip and shared-flash layout. It saves a durable verified backup before erase.
    Keep the Mac awake, with power and USB connected, until it finishes.
 5. Follow the 10-second DC power-cycle instruction. If a scaler update shows
    Processing update, wait for it to finish and power-cycle once more.
-6. Select the next loaded component from the firmware menu and repeat. Update
-   one component at a time; finish its power cycle before starting another.
+6. Check the version on the monitor. You can close the app or choose another
+   loaded component from the firmware menu after finishing the power cycle.
 
 Use the latest appropriate scaler package first, then hub, then PD. It is not
 necessary to rewrite components that already match: the app checks for this.
@@ -33,6 +33,7 @@ coverage is in the compatibility guide linked below. Unrecognized
 installed firmware or hardware stops before erase. ES07DCA has no verified
 release profile in this build; OLED models use different routes and are excluded.
 
+Use Show Backups in Finder to view the local backup folder.
 To revert, choose the compatible original vendor firmware file for that component.
 Matching scaler backups can be restored when the connection has a unique serial.
 USB shared-SPI backups are retained privately for recovery/diagnosis; this app does

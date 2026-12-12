@@ -2,7 +2,11 @@
 
 [← README](../README.md)
 
-## Software validation
+## 1.0.1 build 16
+
+The [offline suite](https://github.com/Golps/MacOS-Spectrum-Updater/actions/runs/48906630461) and [macOS build and UI checks](https://github.com/Golps/MacOS-Spectrum-Updater/actions/runs/48906630458) passed for the application source used in this build. The tests include 776 guided UI checks across two window widths in light and dark modes, installation and restore confirmation text, failure handling, comparison identity, 29 scaler CLI scenarios and 17 USB CLI scenarios. The [gallery](SCREENSHOTS.md) shows simulated data. These checks do not establish physical monitor compatibility.
+
+## Archived software validation
 
 These results describe the packaged 1.0 build 15 source and prior unchanged protocol implementations. They were produced with offline simulators, test fixtures, stubbed CLI transports, and offscreen views. No monitor operation was performed to produce this publication package.
 

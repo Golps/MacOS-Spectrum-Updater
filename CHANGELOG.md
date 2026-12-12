@@ -1,11 +1,14 @@
 # Changelog
 
-## 1.0.1 — build 16 (unreleased)
+## 1.0.1 — build 16
 
 - Apply the installed-model and stock-target policy to both scaler CLI modes and backup restoration.
 - Verify USB flash cleanup and skip relocation of an exact active factory hub image.
 - Route failed operations back to their own step and check monitor identity before comparison.
 - Use supported macOS CI runners and link packaged guides to the build commit.
+- Show readable release names, component details and testing status in the existing flow.
+- Separate completion from installation and clarify recovery after interruptions.
+- Open backups in Finder and explain when a saved scaler backup can be restored.
 - Physical validation limits remain unchanged.
 
 ## 1.0 — build 15

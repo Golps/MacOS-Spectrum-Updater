@@ -15,7 +15,7 @@ import AppKit
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         for theme in ["dark", "light"] {
             let appearance = NSAppearance(named: theme == "dark" ? .darkAqua : .aqua)!
-            for index in 1...5 {
+            for index in 1...7 {
                 let host = NSView(frame: NSRect(x: 0, y: 0, width: 840, height: 740))
                 host.appearance = appearance
                 let view = GuidedUpdaterView(frame: host.bounds)
@@ -26,45 +26,47 @@ import AppKit
                     view.topAnchor.constraint(equalTo: host.topAnchor),
                     view.bottomAnchor.constraint(equalTo: host.bottomAnchor)
                 ])
+                let beta = FirmwareCatalog.beta03
+                let files = [beta] + FirmwareCatalog.entries.filter { ["hub-06a4", "pd-1902"].contains($0.id) }
+                view.setFirmware(index == 1 ? FirmwareCatalog.placeholder : beta, loaded: index == 1 ? [] : files)
+                view.setConnections(index == 1 ? [] : ["Spectrum monitor"], selectedIndex: index == 1 ? nil : 0)
+                view.setBackupHint(connected: index != 1, unique: false, available: false)
                 view.restoreButton.isEnabled = false
-                view.backupLabel.stringValue = "Backups are saved privately. This monitor has no unique serial; use a vendor file to revert."
-                if index == 1 {
-                    view.backupLabel.stringValue = "Backups are saved privately. Only backups matching this monitor are offered for restore."
-                    view.firmwareName.stringValue = "No firmware selected"
-                    view.firmwareSummary.stringValue = "Choose an original vendor ZIP, .bin file or USB installer. Firmware is not bundled with this app."
-                    view.componentsLabel.stringValue = "Scaler + included HDMI/bridge: no file selected\nUSB hub: no file selected\nUSB-C / Power Delivery: no file selected"
-                    view.setConnections([], selectedIndex: nil)
-                    view.present(GuidedPresentation(step: 1, title: "Select your monitor & firmware", message: "Select the model on your monitor’s label, then choose the original vendor ZIP, .bin, or USB installer. USB packages load both hub and PD updates. Scaler packages include their HDMI/bridge update.", primaryTitle: "Choose Firmware File…", primaryEnabled: true))
-                } else {
-                    view.firmwarePopup.addItems(withTitles: ["Scaler + included HDMI/bridge · V108 Beta 3", "USB hub · USB hub 06A4", "USB-C / Power Delivery · USB-C / PD 19.02"])
-                    view.firmwarePopup.isHidden = false
-                    view.firmwareName.stringValue = "V108 Beta 3 · Scaler + included HDMI/bridge"
-                    view.firmwareSummary.stringValue = "Vendor Beta03, revision 1169-E771. Includes scaler and secondary components; no trailing Processing update payload."
-                    view.componentsLabel.stringValue = "Scaler + included HDMI/bridge: V108 Beta 3\nUSB hub: USB hub 06A4\nUSB-C / Power Delivery: USB-C / PD 19.02"
-                    view.setConnections(["Spectrum monitor"], selectedIndex: 0)
-                    view.appendLog(.init(text: "Firmware integrity checks passed", tone: .success))
-                    if index == 2 {
-                        view.present(GuidedPresentation(step: 2, title: "Monitor connected", message: "Your Spectrum’s USB connection is ready. Check the model and selected firmware on the left, then continue to the installation step. No firmware has been written.", primaryTitle: "Continue to Install", primaryEnabled: true))
-                    } else if index == 3 {
-                        view.present(GuidedPresentation(step: 3, title: "Ready to install D03.V108T", message: "Click Install to begin. A verified backup will be saved automatically. Keep monitor power and USB connected until installation finishes.", primaryTitle: "Install D03.V108T", primaryEnabled: true))
-                    } else if index == 4 {
-                        view.appendLog(.init(text: "Installed scaler firmware validated", tone: .success))
-                        view.appendLog(.init(text: "Backup saved and integrity verified", tone: .success))
-                        view.appendLog(.init(text: "Programming firmware · 38%", tone: .information))
-                        view.present(GuidedPresentation(step: 3, title: "Installing the selected firmware", message: "Keep monitor power and USB connected. The picture can go black during maintenance. Wait for the app to finish before disconnecting anything.", activity: "Installing the selected firmware · 38% of this step", primaryTitle: "Please Wait…", running: true, progress: 38))
-                    } else {
-                        view.appendLog(.init(text: "Programming and readback verification succeeded", tone: .success))
-                        view.appendLog(.init(text: "Operation completed successfully", tone: .success))
-                        view.present(GuidedPresentation(step: 4, title: "Firmware installed", message: "Next: unplug the monitor’s DC power cable for at least 10 seconds, then reconnect it. Keep USB connected. For scaler packages, if “Processing update” appears, wait until it finishes and perform another 10-second DC power cycle.", activity: "The written firmware was verified successfully.", primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: true))
-                        view.importButton.isEnabled = false
-                        view.modelPopup.isEnabled = false
-                        view.firmwarePopup.isEnabled = false
-                    }
+                let verified = "The selected vendor firmware passed write and readback verification."
+                if index > 1 { view.appendLog(.init(text: "Firmware integrity checks passed", tone: .success)) }
+                if index >= 4 {
+                    view.appendLog(.init(text: "Installed scaler firmware validated", tone: .success))
+                    view.appendLog(.init(text: "Backup saved and integrity verified", tone: .success))
+                }
+                if index == 5 || index == 6 {
+                    view.appendLog(.init(text: "Programming and full erase-span readback succeeded", tone: .success))
+                }
+                switch index {
+                case 1:
+                    view.importButton.isHidden = true
+                    view.present(GuidedPresentation(step: 1, title: "Select your monitor & firmware", message: "Match the model to the label on your monitor, then choose your firmware. A USB installer loads both components so you can update them separately.", primaryTitle: "Choose Firmware File…", primaryEnabled: true))
+                case 2:
+                    view.present(GuidedPresentation(step: 2, title: "Monitor connected", message: "Check the model and firmware on the left. You’ll confirm before anything is written.", primaryTitle: "Continue to Install", primaryEnabled: true))
+                case 3: view.present(.ready(beta, enabled: true))
+                case 4:
+                    view.appendLog(.init(text: "Writing firmware · 38%", tone: .information))
+                    view.present(GuidedPresentation(step: 3, title: "Installing V108 Beta 3", message: "Keep monitor power and USB connected. The picture can go black during maintenance. Wait for the app to finish before disconnecting anything.", activity: "Installing the selected firmware · 38% of this step", primaryTitle: "Please Wait…", running: true, progress: 38))
+                case 5:
+                    view.present(.restart(title: "V108 Beta 3 installed", result: verified, scaler: true, beta03: true, enabled: true))
+                case 6:
+                    view.present(.complete(title: "V108 Beta 3 installed", result: verified, hasChoices: true))
+                default:
+                    view.appendLog(.init(text: "Post-program full-span verification failed.", tone: .error))
+                    view.present(GuidedPresentation(step: 3, title: "Verification failed", message: "See Diagnostics for details. The written data could not be confirmed. Keep the backup and log. Review recovery guidance before retrying.\n\nMaintenance ended. Unplug monitor DC power for 10 seconds, then reconnect before continuing.", primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: true))
+                }
+                if index == 5 || index == 7 {
+                    for control in [view.importButton, view.modelPopup, view.firmwarePopup, view.refreshButton] as [NSControl] { control.isEnabled = false }
                 }
                 host.layoutSubtreeIfNeeded()
+                if index == 4 { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.4)) }
                 view.applyColors()
                 host.layoutSubtreeIfNeeded()
-                let names = ["01-select", "02-connected", "03-ready", "04-installing", "05-finish"]
+                let names = ["01-select", "02-connected", "03-ready", "04-installing", "05-finish", "06-complete", "07-error"]
                 try save(view, appearance: appearance, to: destination.appendingPathComponent("\(names[index-1])-\(theme).png"))
             }
         }
@@ -74,6 +76,6 @@ import AppKit
         SpectrumBrand.draw(in: NSRect(x: 0, y: 0, width: 256, height: 256))
         NSGraphicsContext.restoreGraphicsState()
         try bitmap.representation(using: .png, properties: [:])!.write(to: destination.appendingPathComponent("logo.png"))
-        print("10 light/dark UI images and original logo rendered with simulated data. No monitor operations.")
+        print("14 light/dark UI images and original logo rendered with simulated data. No monitor operations.")
     }
 }

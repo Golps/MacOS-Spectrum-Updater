@@ -22,6 +22,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var connectionReviewed = false
     private var backups: [SavedBackup] = []
     private var problem = ""
+    private var problemTitle = ""
+    private var backupListUnavailable = false
+    private var completedScaler = true
+    private var completedBeta03 = false
     private var activity = ""
     private var progressValue: Double?
     private var progressBuffer = ""
@@ -91,6 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ui.refreshButton.action = #selector(refreshConnection)
         ui.primaryButton.target = self
         ui.primaryButton.action = #selector(primaryAction)
+        ui.showBackupsButton.target = self
+        ui.showBackupsButton.action = #selector(showBackups)
         ui.restoreButton.target = self
         ui.restoreButton.action = #selector(restoreBackup)
         ui.compareButton.target = self
@@ -242,10 +248,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         render()
     }
 
+    @objc private func showBackups() {
+        guard !busy else { return }
+        do {
+            let folder = try ManagedBackups.directory()
+            guard NSWorkspace.shared.open(folder) else { throw ManagedBackupError.storageUnavailable }
+        } catch {
+            ui.appendLog(.init(text: "Couldn’t open the backup folder in Finder. Check access to Application Support.", tone: .error))
+        }
+    }
+
     private func updateBackupList() {
+        backupListUnavailable = false
         let previousID = backups.indices.contains(ui.backupPopup.indexOfSelectedItem) ? backups[ui.backupPopup.indexOfSelectedItem].id : nil
         do { backups = uniqueSelectedSerial ? try selectedMonitor.map { try ManagedBackups.list(for: $0) } ?? [] : [] }
         catch {
+            backupListUnavailable = true
             backups = []
             ui.append("Saved backups: \(error.localizedDescription)\n")
         }
@@ -273,6 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             render()
             return
         }
+        guard stage != .finished else { return }
         if stage == .powerCycle {
             // User acknowledgement, followed only by another passive registry check.
             stage = .finished
@@ -332,16 +351,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let entry = release
         do {
             let image = try checkedFirmware(entry)
-            let routeAdvice = entry.component == .scaler ? "" : "\n\nFor this USB update, prefer a direct USB-B connection with video on HDMI or DisplayPort. Disconnect USB storage and accessories from the monitor, and keep your Mac powered independently."
+            let review = UpdateReview.message(model: selectedModel, port: connections.count > 1 ? monitor.locationID : nil,
+                                              firmware: entry.selectionTitle, component: entry.component)
             if entry.component == .scaler && !confirmPhysicalModel() { return }
-            guard confirm(title: "Install \(entry.displayVersion)?", message: "The updater will check your \(selectedModel), save a verified backup on this Mac, then install and verify the selected firmware.\n\nSelected update: \(entry.title)\n\n\(entry.summary)\n\nKeep monitor power and USB connected until installation finishes.\(routeAdvice)", button: "Back Up and Install") else { return }
+            guard confirm(title: "Install \(entry.displayVersion)?", message: review, button: "Back Up and Install") else { return }
             let pending = try ManagedBackups.prepare(for: monitor, firmware: entry)
             stage = .working
-            workingTitle = "Installing \(entry.version)"
+            workingTitle = "Installing \(entry.displayVersion)"
             problem = ""
             progressValue = nil
             activity = "Checking the monitor and preparing its backup…"
-            completedTitle = "\(entry.version) installed"
+            completedTitle = "\(entry.displayVersion) installed"
             completedMessage = "The selected vendor firmware passed write and readback verification."
             var args = [entry.component == .scaler ? "flash" : "flash-usb", image.path, "--device", monitor.registryID, "--auto-model", selectedModel, "--sha256", entry.sha256, "--backup", pending.url.path]
             if entry.component == .scaler { args += ["--label-confirm", selectedModel] }
@@ -362,13 +382,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         catch { backupIssue = error.localizedDescription; ui.appendLog(.init(text: "Backup record error: " + error.localizedDescription + ". The private backup has been retained.", tone: .error)) }
         updateBackupList()
         if result == 0 {
+            completedScaler = restoring || target?.component == .scaler
+            completedBeta03 = target?.id == FirmwareCatalog.beta03.id
             comparison = target.map { ComparisonTarget(release: $0, monitor: monitor, hadUniqueSerial: uniqueSelectedSerial) }
             if restoring && comparisonRelease == nil {
                 completedMessage += " Comparison needs a matching original vendor file loaded in this session."
             }
             if output.contains("Requested firmware is already installed.") {
-                completedTitle = "Selected firmware is already installed"
-                completedMessage = "The installed firmware already matches this selection. The app saved a verified backup and performed no erase."
+                completedTitle = "Firmware already matches"
+                completedMessage = "The selected firmware already matches. Backup verified. Nothing was erased."
             }
             if let backupIssue {
                 completedMessage += " The monitor operation succeeded, but the saved-backup record needs attention: \(backupIssue) See the log for the backup result."
@@ -391,7 +413,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         do {
             let image = try ManagedBackups.validateForRestore(saved, monitor: monitor)
             guard confirmPhysicalModel() else { return }
-            guard confirm(title: "Restore the saved firmware?", message: "Saved firmware: \(saved.firmwareTitle)\nBackup date: \(saved.displayTitle)\n\nThis backup matches the selected USB serial number. The app checks its integrity and the currently installed firmware for \(selectedModel), then saves another complete backup before restoring. If the current firmware cannot be recognized, restoration stops before erase. Keep power and USB connected.", button: "Back Up and Restore") else { return }
+            let review = UpdateReview.message(model: selectedModel, port: connections.count > 1 ? monitor.locationID : nil,
+                                              firmware: "Scaler backup · \(saved.displayTitle)", component: .scaler, restoring: true)
+            guard confirm(title: "Restore the saved firmware?", message: review + "\n\nThis backup matches the monitor’s USB serial.", button: "Back Up and Restore") else { return }
             let pending = try ManagedBackups.prepare(for: monitor, firmware: nil)
             stage = .working
             workingTitle = "Restoring the saved firmware"
@@ -420,8 +444,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progressValue = nil
             run([entry.component == .scaler ? "verify" : "verify-usb", image.path, "--device", monitor.registryID, "--auto-model", selectedModel], maintenance: true) { result, output in
                 if result == 0 {
-                    self.completedTitle = "Installed firmware matches \(entry.version)"
-                    self.completedMessage = "The optional comparison matched every byte in the selected firmware file. Power-cycle the monitor to return to normal use."
+                    self.completedTitle = "\(entry.displayVersion) matches"
+                    self.completedMessage = "The installed component matches the selected file."
                     self.stage = .powerCycle
                     self.activity = ""
                     self.render()
@@ -439,16 +463,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func render() {
         guard ui != nil else { return }
         let imports = importedEntries
-        ui.firmwarePopup.removeAllItems()
-        ui.firmwarePopup.addItems(withTitles: imports.map { $0.component.rawValue + " · " + $0.title })
-        ui.firmwarePopup.selectItem(at: imports.firstIndex(of: release) ?? 0)
-        ui.firmwarePopup.isHidden = imports.count < 2
-        ui.firmwareName.stringValue = release.id == "none" ? "No firmware selected" : "\(release.title) · \(release.component.rawValue)"
-        ui.componentsLabel.stringValue = UpdateComponent.allCases.map { component in
-            let imported = imports.first { $0.component == component }
-            return component.rawValue + ": " + (imported?.title ?? "no file selected")
-        }.joined(separator: "\n")
-        ui.firmwareSummary.stringValue = release.summary
+        ui.setFirmware(release, loaded: imports)
+        ui.importButton.isHidden = release.id == "none" && stage == .ready
         let index = connections.firstIndex { $0.registryID == selectedID }
         ui.setConnections(connections.enumerated().map { ordinal, monitor in
             connections.count == 1 ? "Spectrum monitor" : "Spectrum monitor \(ordinal + 1) · USB port \(monitor.locationID)"
@@ -463,17 +479,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .working:
             presentation = GuidedPresentation(step: 3, title: workingTitle, message: "Keep monitor power and USB connected. The picture can go black during maintenance. Wait for the app to finish before disconnecting anything.", activity: activity, primaryTitle: "Please Wait…", running: true, progress: progressValue)
         case .powerCycle:
-            presentation = GuidedPresentation(step: 4, title: completedTitle, message: "Next: unplug the monitor’s DC power cable for at least 10 seconds, then reconnect it. Keep USB connected. For scaler packages, if “Processing update” appears, wait until it finishes and perform another 10-second DC power cycle.", activity: "\(completedMessage)", primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: process == nil)
+            presentation = .restart(title: completedTitle, result: completedMessage, scaler: completedScaler, beta03: completedBeta03, enabled: process == nil)
         case .finished:
-            let nextTitle = !valid || !compatible ? "Choose Firmware File…" : selectedMonitor == nil ? "Refresh Connection" : connectionReviewed ? "Install \(release.displayVersion)" : "Continue to Install"
-            presentation = GuidedPresentation(step: 4, title: "Update complete", message: "\(completedMessage)\n\nCheck the installed version in the monitor’s information screen. Choose another loaded component from the firmware menu, or choose an original vendor file to downgrade. Matching scaler backups are available below.", primaryTitle: nextTitle, primaryEnabled: !busy)
+            presentation = .complete(title: completedTitle, result: completedMessage, hasChoices: imports.count > 1)
         case .issue:
             let step = failedOperation == .fileImport ? 1 : failedOperation == .discovery ? 2 : 3
             let advice = failureNeedsCycle ? "\n\nMaintenance ended. Unplug monitor DC power for 10 seconds, then reconnect before continuing." : ""
-            presentation = GuidedPresentation(step: step, title: "The operation stopped", message: problem + advice, primaryTitle: recoveryAction.title, primaryEnabled: !busy)
+            presentation = GuidedPresentation(step: step, title: problemTitle, message: problem + advice, primaryTitle: recoveryAction.title, primaryEnabled: !busy)
         case .ready:
             if release.id == "none" {
-                presentation = GuidedPresentation(step: 1, title: "Select your monitor & firmware", message: "Select the model on your monitor’s label, then choose the original vendor ZIP, .bin, or USB installer. USB packages load both hub and PD updates. Scaler packages include their HDMI/bridge update.", primaryTitle: "Choose Firmware File…", primaryEnabled: !busy)
+                presentation = GuidedPresentation(step: 1, title: "Select your monitor & firmware", message: "Match the model to the label on your monitor, then choose your firmware. A USB installer loads both components so you can update them separately.", primaryTitle: "Choose Firmware File…", primaryEnabled: !busy)
             } else if !compatible {
                 presentation = GuidedPresentation(step: 1, title: "Firmware does not match this model", message: "This file supports: \(release.models.joined(separator: ", ")). Choose the correct model or a matching firmware file. OLED and unlisted model profiles are not supported.", primaryTitle: "Choose Another File…", primaryEnabled: !busy)
             } else if !release.canFlash {
@@ -483,10 +498,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } else if selectedMonitor == nil {
                 presentation = GuidedPresentation(step: 2, title: connections.count > 1 ? "Choose the monitor’s connection" : "Connect your Spectrum", message: "Connect the monitor’s USB data cable to this Mac. In the monitor settings, set “Select USB hub source” to the connected Type-B or Type-C port. Detection is automatic. The model is checked when you start installation.", primaryTitle: "Refresh Connection", primaryEnabled: !busy)
             } else if !connectionReviewed {
-                presentation = GuidedPresentation(step: 2, title: "Monitor connected", message: "Your Spectrum’s USB connection is ready. Check the model and selected firmware on the left, then continue to the installation step. No firmware has been written.", primaryTitle: "Continue to Install", primaryEnabled: !busy)
+                presentation = GuidedPresentation(step: 2, title: "Monitor connected", message: "Check the model and firmware on the left. You’ll confirm before anything is written.", primaryTitle: "Continue to Install", primaryEnabled: !busy)
             } else {
-                let advice = release.component == .scaler ? "" : " For USB updates, prefer USB-B with video on HDMI or DisplayPort. Disconnect USB storage and accessories, and keep your Mac powered independently."
-                presentation = GuidedPresentation(step: 3, title: "Ready to install \(release.displayVersion)", message: "Click Install to begin. A verified backup will be saved automatically. Keep monitor power and USB connected until installation finishes." + advice, primaryTitle: "Install \(release.displayVersion)", primaryEnabled: canInstall)
+                presentation = .ready(release, enabled: canInstall)
             }
         }
         ui.present(presentation)
@@ -500,9 +514,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ui.backupPopup.isEnabled = ui.restoreButton.isEnabled
         ui.compareButton.isHidden = stage != .finished || comparisonRelease == nil
         ui.compareButton.isEnabled = !busy && selectedMonitor != nil
-        if selectedMonitor != nil, !uniqueSelectedSerial {
-            ui.backupLabel.stringValue = "Backups are saved privately. This monitor has no unique serial; use a vendor file to revert."
-        } else { ui.backupLabel.stringValue = "Backups are saved privately. Only backups matching this monitor are offered for restore." }
+        ui.showBackupsButton.isEnabled = !busy
+        ui.setBackupHint(connected: selectedMonitor != nil, unique: uniqueSelectedSerial,
+                         available: !backups.isEmpty, unavailable: backupListUnavailable)
     }
 
     private func run(_ args: [String], showOutput: Bool = true, maintenance: Bool = false, done: @escaping (Int32, String) -> Void) {
@@ -582,20 +596,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func failureExplanation(_ output: String) -> String {
         if output.contains("lacks a supported geometry profile") || output.contains("No validated flash geometry profile") || output.contains("has no supported 4-KiB profile") {
-            return "This flash-memory chip is unsupported. No firmware was erased or installed. Unplug the monitor’s DC power for 10 seconds, reconnect it, and check Details for the detected chip."
+            return "This flash chip isn’t supported. Check Diagnostics for the chip ID. Don’t retry with another model."
         }
         if output.contains("Automatic model identification could not recognize") || output.contains("Connected scaler lacks required") || output.contains("selected IPS model catalog") || output.contains("Current FW2 validation failed") || output.contains("Installed scaler is not a known compatible") {
-            return "The updater could not establish the selected IPS model profile from its installed firmware. It stopped at the model check. See the log for the precise result."
+            return "The installed firmware doesn’t match a known profile for this selection. Check the model on the monitor label."
         }
         if output.contains("Scaler setup register did not read back correctly") || output.contains("Flash-access enable mismatch") || output.contains("Flash-access enable did not read back correctly") {
-            return "The monitor did not complete programming-mode setup. No firmware was erased or installed; any completed backup is retained. Unplug DC power for 10 seconds, then reconnect. See the log for the setup readings."
+            return "Programming mode did not start. Check the setup readings in Diagnostics."
         }
         if output.contains("no directly paired VIA") || output.contains("Cannot open VIA bridge") {
             return "The selected USB connection could not be opened for this update. Check the upstream data cable and monitor USB hub source. See the log for the connection result."
         }
-        let lines = output.components(separatedBy: "\n").filter { !$0.isEmpty && !$0.hasPrefix("Reading ") && !$0.hasPrefix("Erasing ") && !$0.hasPrefix("Programming ") && !$0.hasPrefix("Verifying ") && !$0.hasPrefix("Checking erase ") }
-        let explanation = lines.last(where: { !$0.hasPrefix("ISP session ended.") }) ?? "The updater engine did not complete this operation."
-        return "\(explanation)\n\nKeep any completed saved backup. Check the log before another operation."
+        if output.contains("Backup creation failed") || output.contains("Backup write/synchronization failed") ||
+            output.contains("backup receipt failed") || output.contains("Backup receipt failed") {
+            return "Couldn’t save a verified backup. Check free space and access to the backup folder."
+        }
+        if output.contains("Independent FW2 reads differ") || output.contains("Independent shared-SPI reads differ") {
+            return "Two reads of the monitor didn’t match. Check the direct USB connection."
+        }
+        return "See Diagnostics for details."
     }
 
     private func showProblem(_ message: String, operation: FailedOperation, output: String = "", maintenance: Bool = false) {
@@ -603,7 +622,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         connectionReviewed = false
         failedOperation = operation
         failureNeedsCycle = maintenance && output.contains("ISP session ended.")
-        problem = UpdateLogFormatter.safe(message)
+        let notice = FailureNotice.describe(operation, output: output)
+        let preparation = !maintenance && (operation == .install || operation == .restore)
+        problemTitle = preparation ? "Stopped before writing" : notice.title
+        let detail = UpdateLogFormatter.safe(message)
+        problem = [detail, preparation ? "" : notice.advice].filter { !$0.isEmpty }.joined(separator: " ")
         activity = ""
         ui.append("\n\(message)\n")
         if !output.isEmpty { ui.append("Operation stopped. See the log above for its result.\n") }

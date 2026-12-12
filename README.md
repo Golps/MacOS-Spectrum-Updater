@@ -6,11 +6,11 @@
 
 **A native Mac workflow for stock firmware updates on supported Eve and Dough Spectrum IPS monitors.**
 
-[Download](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest) · [1.0 download guide](https://github.com/Golps/MacOS-Spectrum-Updater/blob/ab1f00b4e32ca72851a2ba18fce24c8baab954b5/docs/UPDATE-GUIDE.md) · [Compatibility](docs/COMPATIBILITY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [UI gallery](docs/SCREENSHOTS.md) · [Contribute](CONTRIBUTING.md)
+[Download](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest) · [Update guide](docs/UPDATE-GUIDE.md) · [Compatibility](docs/COMPATIBILITY.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [UI gallery](docs/SCREENSHOTS.md) · [Contribute](CONTRIBUTING.md)
 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-222222?logo=apple)
 ![Apple Silicon and Intel](https://img.shields.io/badge/architecture-Apple_Silicon_%26_Intel-007AFF)
-![Version 1.0](https://img.shields.io/badge/version-1.0-007AFF)
+![Version 1.0.1](https://img.shields.io/badge/version-1.0.1-007AFF)
 ![MIT license](https://img.shields.io/badge/license-MIT-28A745)
 
 </div>
@@ -58,13 +58,11 @@ Hub **06A4** and PD **0A.89.17.02 / 0A.89.19.02** are catalogued for these profi
 
 ## Download and open
 
-**Check your build.** The public [1.0 build 15 release](https://github.com/Golps/MacOS-Spectrum-Updater/releases/tag/v1.0.0) predates the separate physical-label prompt. Verify the monitor label yourself before continuing. The [source build guide](docs/UPDATE-GUIDE.md) covers 1.0.1 build 16, currently unreleased.
-
 1. Open [Releases](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest).
-2. Download **Spectrum-Updater-1.0-macOS.zip** and extract it.
+2. Download **Spectrum-Updater-1.0.1-macOS.zip** and extract it.
 3. Move **Spectrum Updater.app** to Applications, if desired, and open it.
 4. Obtain the original firmware package appropriate to your monitor. Use the [vendor links and supported file list](docs/FIRMWARE.md).
-5. Follow the [1.0 build 15 update guide](https://github.com/Golps/MacOS-Spectrum-Updater/blob/ab1f00b4e32ca72851a2ba18fce24c8baab954b5/docs/UPDATE-GUIDE.md).
+5. Follow the [update guide](docs/UPDATE-GUIDE.md).
 
 The published binary is **ad-hoc signed, not Apple-notarized**. macOS may ask you to approve it in System Settings → Privacy & Security → Open Anyway after an initial launch attempt. There is no need to disable system security globally. Alternatively, [build the app from source](docs/BUILDING.md).
 
@@ -74,7 +72,7 @@ The published binary is **ad-hoc signed, not Apple-notarized**. macOS may ask yo
 | --- | --- | --- |
 | **1 · Select monitor** | Select the label model and import original vendor firmware. | Identifies the exact release and checks the imported image. |
 | **2 · Connect** | Connect the USB upstream data cable, choose the connection if needed, then select **Continue to Install**. | Detects the connection and lets you review the selected model and file. |
-| **3 · Install** | Review the confirmation and keep power/data connected. | Checks the installed profile, saves a verified backup, installs, and verifies the written bytes. |
+| **3 · Install** | For a scaler update, type the model from the label when prompted. Confirm the selection and keep power and USB connected. | Checks the installed profile, saves a verified backup, installs, and verifies the written bytes. |
 | **4 · Finish** | Perform the requested DC power cycle; let any secondary update finish. | Explains restart and version checks; allows another loaded component to be selected. |
 
 Only the current step has an accent-colored progress line. Completed steps retain neutral check marks. USB detection by itself does not authorize a write or uniquely determine the physical model.
