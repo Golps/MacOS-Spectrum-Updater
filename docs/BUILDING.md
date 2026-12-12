@@ -68,7 +68,7 @@ C protocol tests use AddressSanitizer and UndefinedBehaviorSanitizer. CLI tests 
 
 ```sh
 xcrun swiftc -O -framework AppKit -module-cache-path build/module-cache \
-  src/SpectrumBrand.swift src/GuidedUI.swift src/UpdateLog.swift \
+  src/SpectrumBrand.swift src/GuidedUI.swift src/UpdateLog.swift src/FirmwareCatalog.swift \
   tools/render_docs.swift -o build/render-docs
 build/render-docs docs/assets
 ```

@@ -137,6 +137,35 @@ enum GuidedUITests {
                 }
                 host.layoutSubtreeIfNeeded()
                 require(!view.detailsScroll.isHidden, "diagnostics stay visible after finishing")
+                let beta = FirmwareCatalog.beta03
+                let loaded = [beta] + FirmwareCatalog.entries.filter { ["hub-06a4", "pd-1902"].contains($0.id) }
+                view.setFirmware(beta, loaded: loaded)
+                require(view.firmwarePopup.itemTitles == ["Scaler · V108 Beta 3", "USB hub 06A4", "USB-C / PD 19.02"], "each component is named once")
+                require(view.firmwareSummary.stringValue.contains("D03.V108T"), "technical identifier remains visible")
+                require(!view.componentsLabel.stringValue.contains(beta.title), "selected file is not repeated")
+                view.present(.ready(beta, enabled: true))
+                require(view.primaryButton.title == "Install V108 Beta 3", "use the name the user chose")
+                view.setBackupHint(connected: true, unique: false, available: false)
+                require(view.backupLabel.stringValue.contains("vendor file"), "explain alternative for anonymous monitors")
+                view.setBackupHint(connected: true, unique: true, available: false)
+                require(view.backupLabel.stringValue.contains("No matching"), "explain unavailable restore")
+                view.setConnections(["Monitor A", "Monitor B"], selectedIndex: 1)
+                view.present(.restart(title: "USB hub 06A4 installed", result: "Verified", scaler: false, enabled: true))
+                require(!view.phaseMessage.stringValue.contains("Processing update"), "USB instructions are specific")
+                view.present(.complete(title: "V108 Beta 3 installed", result: "Verified", hasChoices: true, enabled: true))
+                require(view.primaryButton.title == "Review Another Update" && view.primaryButton.keyEquivalent.isEmpty, "completion cannot default to another install")
+                require(view.showBackupsButton.isEnabled && !view.showBackupsButton.isHidden, "backup folder is available independently of restore")
+                view.present(GuidedPresentation(step: 3, title: "Verification failed", message: "The written data could not be confirmed. Keep the backup and log. Review recovery guidance before retrying.\n\nMaintenance ended. Unplug monitor DC power for 10 seconds, then reconnect before continuing.", primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: true))
+                host.layoutSubtreeIfNeeded()
+                for control in [view.primaryButton, view.showBackupsButton, view.restoreButton, view.compareButton] {
+                    let rect = view.convert(control.bounds, from: control)
+                    require(rect.minX >= -1 && rect.maxX <= width+1 && rect.maxY < 740, "action fits in error layout")
+                }
+                require(view.convert(view.detailsScroll.bounds, from: view.detailsScroll).maxY <= 741, "diagnostics fit after errors")
+                view.present(.ready(beta, enabled: true))
+                require(view.primaryButton.keyEquivalent == "\r", "normal keyboard shortcut restored")
+                view.setFirmware(beta, loaded: [beta])
+                require(view.firmwarePopup.isHidden && !view.firmwareName.isHidden && view.componentsLabel.isHidden, "single file needs no menu")
             }
         }
         print("\(checks) guided UI checks passed. Four light/dark offscreen renderings saved. No monitor operations or app launch.")

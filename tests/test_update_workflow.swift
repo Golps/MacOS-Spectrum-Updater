@@ -27,6 +27,26 @@ import Foundation
         let anonymous = ComparisonTarget(release: FirmwareCatalog.beta03, monitor: device("4", ""), hadUniqueSerial: false)
         precondition(anonymous.matches(device("4", ""), uniqueSerial: false, hasSnapshot: true))
         precondition(!anonymous.matches(device("5", ""), uniqueSerial: false, hasSnapshot: true))
+        let d03 = UpdateReview.message(model: "ES07D03", port: nil, firmware: "Scaler · V108", component: .scaler)
+        precondition(d03.contains("one ES07D03") && !d03.contains("USB port"))
+        let hub = UpdateReview.message(model: "ES07D02", port: "fixture-b", firmware: "USB hub 06A4", component: .hub)
+        precondition(hub.contains("ES07D02 · USB port fixture-b") && hub.contains("USB hub 06A4") && hub.contains("simulation only"))
+        let restore = UpdateReview.message(model: "ES07E30", port: nil, firmware: "V108", component: .scaler, restoring: true)
+        precondition(restore.contains("restore the saved scaler backup") && restore.contains("Tested offline"))
+        let failures: [(FailedOperation, String, String)] = [
+            (.install, "Unsupported. Nothing erased.", "Stopped before writing"),
+            (.restore, "Current FW2 validation failed", "Stopped before writing"),
+            (.install, "Backup SHA256: hash\nUSB request failed.", "Update interrupted"),
+            (.restore, "Erasing 1/4\nUSB failure", "Writing stopped"),
+            (.install, "Programming 4/4\nPost-program full-span verification failed.", "Verification failed"),
+            (.install, "Verifying 2/4\nUSB failure", "Verification failed"),
+            (.install, "Programming and full erase-span readback succeeded.\nSession cleanup errors: 1.", "Session cleanup failed"),
+            (.comparison, "Installed FW2 differs from selected file.", "Comparison stopped")
+        ]
+        for (operation, output, expected) in failures {
+            precondition(FailureNotice.describe(operation, output: output).title == expected)
+        }
+        print("Confirmation and failure-phase checks passed.")
         print("Failure actions, power-cycle gates and comparison identity checks passed.")
     }
 }
