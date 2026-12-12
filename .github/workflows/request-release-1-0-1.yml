@@ -1,0 +1,22 @@
+name: Request Spectrum Updater 1.0.1 release
+on:
+  push:
+    branches: ['ops/request-v1-0-1-be2166d4']
+permissions:
+  actions: write
+  contents: read
+jobs:
+  request:
+    if: github.repository == 'Golps/MacOS-Spectrum-Updater' && github.event.before == 'be2166d4383daa49eced9a999d7482132d839416'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Run the existing macOS validation and release workflow at the reviewed main revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = 'be2166d4383daa49eced9a999d7482132d839416'
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = v1.0.0
+          gh workflow run release.yml --repo "$GH_REPO" --ref main -f tag=v1.0.1
