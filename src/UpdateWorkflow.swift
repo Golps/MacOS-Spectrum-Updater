@@ -91,7 +91,7 @@ struct FailureNotice {
         if reported("Erasing ") || reported("Checking erase ") || reported("Programming ") || output.contains("did not erase completely") || output.contains("blank check failed") {
             return Self(title: "Writing stopped", advice: "Firmware may be incomplete. Keep the backup and log. Review recovery guidance before retrying.")
         }
-        if output.contains("Nothing erased.") || output.contains("Nothing sent.") ||
+        if output.localizedCaseInsensitiveContains("nothing erased.") || output.contains("Nothing sent.") ||
             reported("Current FW2 validation failed") || reported("Installed scaler is not a known compatible") ||
             reported("Cannot open VIA bridge") || reported("Selected VIA bridge is absent") ||
             reported("Backup creation failed") || reported("Backup write/synchronization failed") {

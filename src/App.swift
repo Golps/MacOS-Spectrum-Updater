@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var problemTitle = ""
     private var backupListUnavailable = false
     private var completedScaler = true
+    private var completedBeta03 = false
     private var activity = ""
     private var progressValue: Double?
     private var progressBuffer = ""
@@ -290,13 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             render()
             return
         }
-        if stage == .finished {
-            // A completed update never doubles as the next install action.
-            connectionReviewed = false
-            stage = .ready
-            render()
-            return
-        }
+        guard stage != .finished else { return }
         if stage == .powerCycle {
             // User acknowledgement, followed only by another passive registry check.
             stage = .finished
@@ -388,12 +383,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateBackupList()
         if result == 0 {
             completedScaler = restoring || target?.component == .scaler
+            completedBeta03 = target?.id == FirmwareCatalog.beta03.id
             comparison = target.map { ComparisonTarget(release: $0, monitor: monitor, hadUniqueSerial: uniqueSelectedSerial) }
             if restoring && comparisonRelease == nil {
                 completedMessage += " Comparison needs a matching original vendor file loaded in this session."
             }
             if output.contains("Requested firmware is already installed.") {
-                completedTitle = "Already up to date"
+                completedTitle = "Firmware already matches"
                 completedMessage = "The selected firmware already matches. Backup verified. Nothing was erased."
             }
             if let backupIssue {
@@ -483,9 +479,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .working:
             presentation = GuidedPresentation(step: 3, title: workingTitle, message: "Keep monitor power and USB connected. The picture can go black during maintenance. Wait for the app to finish before disconnecting anything.", activity: activity, primaryTitle: "Please Wait…", running: true, progress: progressValue)
         case .powerCycle:
-            presentation = .restart(title: completedTitle, result: completedMessage, scaler: completedScaler, enabled: process == nil)
+            presentation = .restart(title: completedTitle, result: completedMessage, scaler: completedScaler, beta03: completedBeta03, enabled: process == nil)
         case .finished:
-            presentation = .complete(title: completedTitle, result: completedMessage, hasChoices: imports.count > 1, enabled: !busy)
+            presentation = .complete(title: completedTitle, result: completedMessage, hasChoices: imports.count > 1)
         case .issue:
             let step = failedOperation == .fileImport ? 1 : failedOperation == .discovery ? 2 : 3
             let advice = failureNeedsCycle ? "\n\nMaintenance ended. Unplug monitor DC power for 10 seconds, then reconnect before continuing." : ""
@@ -600,10 +596,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func failureExplanation(_ output: String) -> String {
         if output.contains("lacks a supported geometry profile") || output.contains("No validated flash geometry profile") || output.contains("has no supported 4-KiB profile") {
-            return "This flash chip isn’t supported. Check Diagnostics for the chip ID."
+            return "This flash chip isn’t supported. Check Diagnostics for the chip ID. Don’t retry with another model."
         }
         if output.contains("Automatic model identification could not recognize") || output.contains("Connected scaler lacks required") || output.contains("selected IPS model catalog") || output.contains("Current FW2 validation failed") || output.contains("Installed scaler is not a known compatible") {
-            return "The updater could not establish the selected IPS model profile from its installed firmware. It stopped at the model check. See the log for the precise result."
+            return "The installed firmware doesn’t match a known profile for this selection. Check the model on the monitor label."
         }
         if output.contains("Scaler setup register did not read back correctly") || output.contains("Flash-access enable mismatch") || output.contains("Flash-access enable did not read back correctly") {
             return "Programming mode did not start. Check the setup readings in Diagnostics."
@@ -611,7 +607,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if output.contains("no directly paired VIA") || output.contains("Cannot open VIA bridge") {
             return "The selected USB connection could not be opened for this update. Check the upstream data cable and monitor USB hub source. See the log for the connection result."
         }
-        return "See Diagnostics for the engine result."
+        if output.contains("Backup creation failed") || output.contains("Backup write/synchronization failed") ||
+            output.contains("backup receipt failed") || output.contains("Backup receipt failed") {
+            return "Couldn’t save a verified backup. Check free space and access to the backup folder."
+        }
+        if output.contains("Independent FW2 reads differ") || output.contains("Independent shared-SPI reads differ") {
+            return "Two reads of the monitor didn’t match. Check the direct USB connection."
+        }
+        return "See Diagnostics for details."
     }
 
     private func showProblem(_ message: String, operation: FailedOperation, output: String = "", maintenance: Bool = false) {

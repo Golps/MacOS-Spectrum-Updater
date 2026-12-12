@@ -35,6 +35,10 @@ import Foundation
         precondition(restore.contains("restore the saved scaler backup") && restore.contains("Tested offline"))
         let failures: [(FailedOperation, String, String)] = [
             (.install, "Unsupported. Nothing erased.", "Stopped before writing"),
+            (.install, "Independent FW2 reads differ; nothing erased.", "Stopped before writing"),
+            (.install, "Shared SPI changed since its backup. Nothing further erased.", "Update interrupted"),
+            (.install, "USB programming and complete shared-SPI readback succeeded.\nUSB session cleanup errors: 1.", "Session cleanup failed"),
+            (.install, "Shared-SPI programmed chunk failed readback.", "Verification failed"),
             (.restore, "Current FW2 validation failed", "Stopped before writing"),
             (.install, "Backup SHA256: hash\nUSB request failed.", "Update interrupted"),
             (.restore, "Erasing 1/4\nUSB failure", "Writing stopped"),

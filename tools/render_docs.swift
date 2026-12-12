@@ -52,12 +52,12 @@ import AppKit
                     view.appendLog(.init(text: "Writing firmware · 38%", tone: .information))
                     view.present(GuidedPresentation(step: 3, title: "Installing V108 Beta 3", message: "Keep monitor power and USB connected. The picture can go black during maintenance. Wait for the app to finish before disconnecting anything.", activity: "Installing the selected firmware · 38% of this step", primaryTitle: "Please Wait…", running: true, progress: 38))
                 case 5:
-                    view.present(.restart(title: "V108 Beta 3 installed", result: verified, scaler: true, enabled: true))
+                    view.present(.restart(title: "V108 Beta 3 installed", result: verified, scaler: true, beta03: true, enabled: true))
                 case 6:
-                    view.present(.complete(title: "V108 Beta 3 installed", result: verified, hasChoices: true, enabled: true))
+                    view.present(.complete(title: "V108 Beta 3 installed", result: verified, hasChoices: true))
                 default:
                     view.appendLog(.init(text: "Post-program full-span verification failed.", tone: .error))
-                    view.present(GuidedPresentation(step: 3, title: "Verification failed", message: "See Diagnostics for the engine result. The written data could not be confirmed. Keep the backup and log. Review recovery guidance before retrying.\n\nMaintenance ended. Unplug monitor DC power for 10 seconds, then reconnect before continuing.", primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: true))
+                    view.present(GuidedPresentation(step: 3, title: "Verification failed", message: "See Diagnostics for details. The written data could not be confirmed. Keep the backup and log. Review recovery guidance before retrying.\n\nMaintenance ended. Unplug monitor DC power for 10 seconds, then reconnect before continuing.", primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: true))
                 }
                 if index == 5 || index == 7 {
                     for control in [view.importButton, view.modelPopup, view.firmwarePopup, view.refreshButton] as [NSControl] { control.isEnabled = false }

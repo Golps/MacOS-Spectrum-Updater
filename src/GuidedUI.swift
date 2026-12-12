@@ -30,14 +30,15 @@ struct GuidedPresentation: Equatable {
         return Self(step: 3, title: "Ready to install \(release.displayVersion)", message: "A verified backup will be saved first. Keep monitor power and USB connected." + usb, primaryTitle: "Install \(release.displayVersion)", primaryEnabled: enabled)
     }
 
-    static func restart(title: String, result: String, scaler: Bool, enabled: Bool) -> Self {
-        let extra = scaler ? " If “Processing update” appears, wait for it to finish and repeat the power cycle." : ""
+    static func restart(title: String, result: String, scaler: Bool, beta03: Bool = false, enabled: Bool) -> Self {
+        let extra = beta03 ? " No second power cycle is expected for V108 Beta 3." :
+            scaler ? " If “Processing update” appears, wait for it to finish and repeat the power cycle." : ""
         return Self(step: 4, title: title, message: "Unplug the monitor’s DC power for at least 10 seconds, then reconnect it. Leave USB connected." + extra, activity: result, primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: enabled)
     }
 
-    static func complete(title: String, result: String, hasChoices: Bool, enabled: Bool) -> Self {
-        let next = hasChoices ? "To update another component, select it in the firmware menu." : "Choose another file if you need a different update."
-        return Self(step: 4, title: title, message: "\(result)\n\nCheck the version on the monitor after restart. \(next)", primaryTitle: "Review Another Update", primaryEnabled: enabled, finished: true)
+    static func complete(title: String, result: String, hasChoices: Bool) -> Self {
+        let next = hasChoices ? "select another component from the firmware menu" : "choose another firmware file"
+        return Self(step: 4, title: title, message: "\(result)\n\nCheck the version on the monitor. You can close the app or \(next).", primaryTitle: "", finished: true)
     }
 }
 
@@ -389,7 +390,7 @@ final class GuidedUpdaterView: NSView {
         activityLabel.isHidden = state.activity.isEmpty
         primaryButton.title = state.primaryTitle
         primaryButton.keyEquivalent = state.finished ? "" : "\r"
-        primaryButton.controlSize = state.finished ? .regular : .large
+        primaryButton.isHidden = state.finished
         showBackupsButton.isEnabled = !state.running
         primaryButton.isEnabled = state.primaryEnabled && !state.running
         firmwarePopup.isEnabled = !state.running

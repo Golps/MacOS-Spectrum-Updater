@@ -26,8 +26,7 @@ struct FirmwareRelease: Identifiable, Equatable {
         case .hub: return "Updates the USB hub. Power Delivery is a separate update."
         case .pd: return detail + "Updates Power Delivery and preserves the hub firmware."
         case .scaler:
-            let note = id == "beta03" ? " No “Processing update” screen is expected for this release." : ""
-            return detail + "Includes the packaged HDMI and bridge updates." + note
+            return detail + "Includes the packaged HDMI and bridge updates."
         }
     }
     var component: UpdateComponent { id.hasPrefix("hub-") ? .hub : id.hasPrefix("pd-") ? .pd : .scaler }

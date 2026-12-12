@@ -24,6 +24,14 @@ These are offscreen renders of the current native AppKit presentation views with
 
 ![Finish — dark](assets/05-finish-dark.png)
 
+## Completed update
+
+![Completed update — dark](assets/06-complete-dark.png)
+
+## Recovery guidance
+
+![Verification failed — light](assets/07-error-light.png)
+
 ## Light appearance
 
 ![Ready to install — light](assets/03-ready-light.png)
