@@ -59,7 +59,7 @@ A power-cycle timeout, early reconnect or different USB route cancels the operat
 
 This is a later step, after a verified backup. The updater requires the entire requested register value to read back correctly. The source build logs the original, requested and observed values, attempt number and milliseconds since the updater began ISP preflight. The clock starts after opening the USB bridge, so it cannot measure time since DC power or USB discovery.
 
-One V107 owner reported different readings early and late in startup. The timing window and cause are unknown. Only the separate factory route prompts for a DC cycle before programming. It logs time from detection of the returning bridge to successful setup. Never try to time a normal installation to power-on. Keep the setup readings and note changes in USB hub visibility after restart.
+One V107 owner reported different readings early and late in startup. The timing window and cause are unknown. The owner observed success about 0.2 seconds after USB detection. This is a single observation, not a deadline. The app retains its existing 200 ms and 50 ms entry waits. A narrower window can cause a safe stop. Only the separate factory route prompts for a DC cycle before programming. It logs time from detection of the returning bridge to successful setup. Never try to time a normal installation to power-on. Keep the setup readings and note changes in USB hub visibility after restart.
 
 ## Unsupported JEDEC chip or geometry
 

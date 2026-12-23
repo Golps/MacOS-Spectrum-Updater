@@ -103,6 +103,12 @@ import Foundation
         ] {
             precondition(FailureNotice.describe(.install, output: begun + output).title == title)
         }
+        precondition(!FactoryStep.needsRecovery(begun + "V107 stopped before programming. Nothing programmed."))
+        precondition(FactoryStep.needsRecovery(begun + "Programming 0/1344628\nUSB request failed"))
+        precondition(FactoryStep.needsRecovery(begun + "Session cleanup errors: 1."))
+        precondition(FactoryStep.needsRecovery(begun))
+        precondition(!FactoryStep.needsRecovery("No bridge. Nothing sent."))
+        precondition(FactoryStep.recoveryMessage.contains("before restarting"))
         print("Factory V107 routing, power prompts and failure notices passed.")
         print("Confirmation and failure-phase checks passed.")
         print("Failure actions, power-cycle gates and comparison identity checks passed.")

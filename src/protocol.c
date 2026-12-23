@@ -51,7 +51,7 @@ static int identify(sp_session *s){const uint8_t a[]={0x92,0x10,0x9f},b[]={0x92,
 }
 static int wait_ready(sp_session *s,uint32_t limit,uint32_t delay){
     uint64_t start=s->io.clock_ms(s->io.context);unsigned count=0;
-    do{uint8_t v;if(status(s,&v))return -1;if(v==0xff)return fail(s,"SPI status 0xFF: flash did not respond.");if(s->strict_status&&(v&0xfc))return fail(s,"Flash status/protection changed. Operation stopped.");if(!(v&3))return 0;s->io.sleep_ms(s->io.context,delay);if(++count>limit/delay+2)break;}while(s->io.clock_ms(s->io.context)-start<limit);
+    do{uint8_t v;if(status(s,&v))return -1;if(v==0xff)return fail(s,"SPI status 0xFF: flash did not respond.");if(s->v107_session&&(v&0xfc))return fail(s,"Flash status/protection changed. Operation stopped.");if(!(v&3))return 0;s->io.sleep_ms(s->io.context,delay);if(++count>limit/delay+2)break;}while(s->io.clock_ms(s->io.context)-start<limit);
     return fail(s,"SPI busy/write-enable state did not clear before timeout.");
 }
 static int settle_for_cleanup(sp_session *s){
@@ -59,7 +59,19 @@ static int settle_for_cleanup(sp_session *s){
     do{uint8_t v;if(status(s,&v))return -1;if(v==0xff)return fail(s,"SPI did not respond during cleanup.");if(!(v&1)){const uint8_t disable[]={0x92,0x10,0x04};if(finish_spi(s,send(s,disable,sizeof disable)))return -1;if(status(s,&v))return -1;return (v&3)?fail(s,"SPI write latch remained set during cleanup."):0;}s->io.sleep_ms(s->io.context,50);polls++;}while(polls<242&&s->io.clock_ms(s->io.context)-started<12000);
     return fail(s,"SPI remained busy during session cleanup.");
 }
-static int wren(sp_session *s){const uint8_t b[]={0x92,0x10,0x06};if(finish_spi(s,send(s,b,sizeof b)))return -1;uint8_t v;if(status(s,&v))return -1;if((v&3)!=2||(s->strict_status&&v!=2))return fail(s,"SPI write-enable latch was not set or flash protection changed.");return 0;}
+static int wren(sp_session *s){
+    uint8_t v;
+    if(s->v107_session){
+        if(reg4_read(s,&v))return -1;
+        if(v!=s->enabled_reg4||!(v&0x80))
+            return fail(s,"Flash access changed before write enable. Operation stopped.");
+    }
+    const uint8_t b[]={0x92,0x10,0x06};
+    if(finish_spi(s,send(s,b,sizeof b))||status(s,&v))return -1;
+    if((v&3)!=2||(s->v107_session&&v!=2))
+        return fail(s,"SPI write-enable latch was not set or flash protection changed.");
+    return 0;
+}
 static int read_page(sp_session *s,uint32_t address,uint8_t *out){
     if(address>SP_LIMIT-SP_PAGE)return fail(s,"SPI read exceeds supported firmware layout.");
     const uint8_t a[]={0x92,0x10,0x03,(uint8_t)(address>>16),(uint8_t)(address>>8),(uint8_t)address},b[]={0x92,0x11};
@@ -90,7 +102,11 @@ int sp_finish(sp_session *s){
     char saved[256];snprintf(saved,sizeof saved,"%s",s->error);unsigned failures=0;
     if(s->isp_attempted&&spi_end(s))failures++;
     if(write_session&&settle_for_cleanup(s))failures++;
-    if(s->reg4_saved&&reg4_write(s,s->reg4))failures++;
+    if(s->reg4_saved){
+        uint8_t restored;
+        if(reg4_write(s,s->reg4)||
+           (s->v107_session&&(reg4_read(s,&restored)||restored!=s->reg4)))failures++;
+    }
     if(s->reg426_saved&&reg_write(s,0x0426,s->reg426))failures++;
     /* Restore bridge pins before ISP exit can disconnect/re-enumerate USB. */
     for(unsigned i=0;i<2;i++)if(s->pins_saved[i]){uint8_t v;if(gpio_write(s,(uint8_t)(0xa0+i),s->pins[i])||gpio_read(s,(uint8_t)(0xa0+i),&v)||v!=s->pins[i])failures++;}
@@ -118,6 +134,10 @@ static int flash_setup_attempt(sp_session *s,unsigned attempt){
     const uint8_t cmds[]={0x80,0x82,0x85,0x53,0x7f,0x35,0x71};
     for(unsigned i=0;i<sizeof cmds;i++)if(debug_byte(s,cmds[i]))return -1;
     if(reg4_read(s,&v))return -1;
+    /* A returning monitor must show a real transition. An all-ones value
+       cannot distinguish a successful request from a stuck read. */
+    if(s->v107_session&&((v&0x80)||v==0x7f))
+        return fail(s,"First-update enable register did not start in a verifiable state.");
     if(!s->reg4_saved){s->reg4=v;s->reg4_saved=true;}
     uint8_t before=v;
     requested=(uint8_t)(v|0x80);
@@ -203,10 +223,10 @@ static int first_page(sp_session *s,const uint8_t *image,size_t n,uint32_t offse
 
 int sp_program_v107(sp_session *s,const uint8_t *image,size_t n,const uint8_t *saved,size_t bytes,
                     sp_progress progress,void *context){
-    if(!s->flash_ready||!s->reg4_saved||!sp_v107_geometry(s)||!(s->enabled_reg4&0x80))
+    if(!s->v107_session||!s->flash_ready||!s->reg4_saved||!sp_v107_geometry(s)||
+       (s->reg4&0x80)||s->enabled_reg4==0xff||s->enabled_reg4!=(uint8_t)(s->reg4|0x80))
         return fail(s,"First update requires verified 8 MiB C22017 flash access.");
     if(sp_validate_v107_pair(saved,bytes,image,n,s->error,sizeof s->error))return -1;
-    s->strict_status=true;
     uint8_t page[SP_PAGE],st,enabled;
     /* Match both halves, including device-specific data outside the package.
        No WREN is issued until the reconnected unit passes this comparison. */

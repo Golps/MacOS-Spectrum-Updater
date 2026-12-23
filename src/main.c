@@ -57,7 +57,8 @@ int main(int argc,char **argv){
     bool first=!strcmp(cmd,"install-v107");
     /* A new, explicit verb. No extra flag can turn a normal install, restore,
        read or a failed validation into a first-update request. */
-    if(first&&(argc!=14||strcmp(argv[3],"--device")||strcmp(argv[5],"--auto-model")||
+    if(first&&(argc!=14||strcmp(argv[3],"--device")||!argv[4][0]||
+       strspn(argv[4],"0123456789")!=strlen(argv[4])||strcmp(argv[5],"--auto-model")||
        strcmp(argv[6],"ES07D03")||strcmp(argv[7],"--sha256")||
        strcmp(argv[8],SP_BETA03_SHA256)||strcmp(argv[9],"--snapshot")||!argv[10][0]||
        strcmp(argv[11],"--label-confirm")||strcmp(argv[12],"ES07D03")||

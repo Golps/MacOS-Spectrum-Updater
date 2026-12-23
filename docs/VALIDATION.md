@@ -6,6 +6,10 @@
 
 The new [memory-only first-update tests](../tests/test_first_update.c) run the CLI and scaler engine against a simulated registry and flash. They reject a synthetic factory image with the production pin, then substitute its digest in the test translation unit only. The macOS suite requires an original, hash-pinned Beta03 target. It checks authorization, dual reads, snapshot and receipt persistence, reconnect identity and timing, register changes, no erase, first-page order, failed transfers, complete readback and cleanup.
 
+Tests also simulate changed snapshot or receipt contents, unexpected permissions and a register restore that acknowledged the command without restoring the original value. An uncertain first update cannot lead directly to a restart or another write from the app.
+
+Outside the new path, tests reject a different stock D03 target and an unknown target before reaching USB. The first-update tests reject a high or ambiguous initial access register, a lost bit immediately before write enable, and unexpected changes during the planned power cycle.
+
 The factory length is interpreted as the full package size including the CRC. The owner's actual V107 bytes are unavailable. A different layout, loader, digest, chip or inaccessible serial blocks this path. No new physical validation is claimed.
 
 ## 1.0.1 build 16
@@ -65,7 +69,11 @@ On December 22, 2026, [@ad-walker reported](https://github.com/Golps/MacOS-Spect
 
 The [write-order proposal](https://github.com/Golps/MacOS-Spectrum-Updater/issues/4) motivated [a separate arithmetic test](../tests/test_fw2_selection.py). The [Beta03 firmware map](https://github.com/niklas389/dough_es07d03_firmware/blob/a809b6c63982c8419deeb0a2c2afc6dc1f65b622/docs/firmware-map.md#L52-L62) and [flash reference](https://github.com/niklas389/dough_es07d03_firmware/blob/a809b6c63982c8419deeb0a2c2afc6dc1f65b622/docs/flash-reference.md#L115-L132) describe a package CRC followed by a separate application CRC. A [December 18 analysis](https://github.com/niklas389/dough_es07d03_firmware/blob/75b2a20be87cccb6cc5ec57431bfe3a549706c52/docs/firmware-map.md#L79-L96) places both loader stages in factory flash. Comparison with the exact FW1 loader matters even when the target package is known.
 
+The [pinned Beta03 check on macOS](https://github.com/Golps/MacOS-Spectrum-Updater/actions/runs/51449071868/job/158985643380) verified the first 64 KiB SHA256 as `5386154b866963e0f354c37605709d186f5c7eae9432401b1ac63eb80f43885b`. Our [partial AEON R2 decoder](../tests/test_beta03_loader.py) found a word load at `0x202D` with displacement `0x20`, the addition of four at `0x2033`, a call to `0x54CB` at `0x2042` and the conditional branch at `0x2048`. Stage two loads header fields with displacements `0`, `0x0C` and `0x14`. These are observations of the stock package. No factory image was supplied or distributed.
+
 If the loader adds four to the word at `0x410020` with 32-bit wraparound, `0xFFFFFFFF` requests three bytes from `0x400000`. With the reported CRC, three erased bytes yield `0x48647D00` and three zero bytes yield zero. Run `python3 tests/test_fw2_selection.py` for synthetic checks. Add `--beta03` after preparing the pinned fixtures to check the complete package, application CRC, and the zeroed first block with the original length page in place. The test prints a SHA256 of the first 64 KiB for comparison without sharing firmware.
+
+The arithmetic test also checks every ordered target-byte prefix after the length page is complete, using the same initially erased slot. It compares the fast scan with full recomputation on small inputs. With 33, 34 or 35 bytes of the length page committed, the modeled request runs outside FW2. These cases remain unresolved. Real chips can program bits out of order, so passing this test cannot establish power-loss safety.
 
 A torn length of `0xFFFFFFFC` would wrap to zero. The arithmetic cannot tell us whether the chip enters a zeroed state during erase, how the DMA engine handles zero or oversized requests, or what happens if the later CRC fails. Skipping an unnecessary erase and checking the length page immediately could reduce exposure to one scenario. A power cut can still interrupt that page before readback. A completed length page can also describe an incomplete image. The separate first update skips erase, checks each page, avoids duplicate programming and verifies all 8 MiB.
 

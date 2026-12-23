@@ -58,7 +58,9 @@ assert factory == "f39c7e1ed524d18b758064d50580d384a6420110289152d3602c749f5f66d
 assert factory not in c_rows and factory not in swift
 prompts = (ROOT / "src/first-update.c").read_text()
 workflow = (ROOT / "src/UpdateWorkflow.swift").read_text()
-for line in re.findall(r'tell\("(V107 (?:cycle:|bridge detected)[^"]+)"\)', prompts):
+required_prompts = re.findall(r'tell\("(V107 (?:cycle:|bridge detected|stopped before programming)[^"]+)"\)', prompts)
+assert len(required_prompts) == 5
+for line in required_prompts:
     assert line in workflow, line
 
 print(f"Catalog consistency passed: {len(swift_rows)} installable releases and {len(c_rows)} scaler authorization profiles.")

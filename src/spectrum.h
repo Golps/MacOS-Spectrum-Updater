@@ -25,7 +25,7 @@ typedef struct {
     char error[256];
     bool pins_saved[2], isp_attempted, debug_attempted, step_attempted;
     bool reg426_saved, reg4_saved;
-    bool flash_ready, strict_status, first_page_attempted;
+    bool flash_ready, v107_session, first_page_attempted;
     uint64_t begin_ms; /* monotonic start of ISP preflight, not USB discovery */
     uint8_t jedec[3];
     bool geometry_known;

@@ -23,9 +23,9 @@ enum scenario {
     BAD_FOOTER, BAD_OUTER, BAD_MAIN, BAD_LOADER, DIRTY_TAIL, DISAGREE,
     INITIAL_SHORT, FIRST_CLEANUP, BAD_RECEIPT, OLD_ID, EARLY, ABSENT_TIMEOUT,
     STAY_ON, WRONG_PORT, WRONG_SERIAL, WRONG_PRODUCT, LOST_PAIR, OPEN_FAIL,
-    CHANGED_CHIP, MISMATCH, WRITE_PROTECT, CHANGED_FACTORY, CHANGED_FW2,
-    LOST_ACCESS, LATE_PROTECT, SHORT_HEADER, BAD_HEADER, BAD_HEADER_READ,
-    LOST_AFTER_HEADER, BAD_SECOND, BAD_TAIL, BAD_FACTORY, VERIFY_SHORT, LAST_CLEANUP,
+    CHANGED_CHIP, HIGH_LATCH, STUCK_FF, AMBIGUOUS_FF, MISMATCH, WRITE_PROTECT, CHANGED_FACTORY, CHANGED_FW2,
+    BAD_SNAPSHOT, EDIT_RECEIPT, OPEN_SNAPSHOT, LOST_ACCESS, JUST_BEFORE_WREN, LATE_PROTECT, SHORT_HEADER, BAD_HEADER, BAD_HEADER_READ,
+    LOST_AFTER_HEADER, BAD_SECOND, BAD_TAIL, BAD_FACTORY, VERIFY_SHORT, LOST_RESTORE, LAST_CLEANUP,
     COUNT
 };
 static enum scenario fault;
@@ -74,6 +74,8 @@ static ssize_t trace(void *ctx,uint8_t type,uint8_t req,uint16_t v,uint16_t inde
     if(req==0xf6&&type==0x40&&index==0xffa2){
         if((fault==FIRST_CLEANUP&&opens==1)||(fault==LAST_CLEANUP&&opens==2))return -1;
     }
+    if(fault==LOST_RESTORE&&req==0xb2&&n==7&&b[0]==0xb2&&b[5]==0xd7&&b[6]==0x70)
+        return n; /* reported success, but the hardware did not restore the bit */
     if(req==0xb2&&n==7&&b[0]==0xb2&&b[5]==0xd7&&(b[6]&0x80)){
         CHECK(opens==2&&full_passes==2&&m->ms-closed_ms>=10400);
         latches++;
@@ -124,6 +126,8 @@ static ssize_t trace(void *ctx,uint8_t type,uint8_t req,uint16_t v,uint16_t inde
             if(full_passes==3&&fault==LOST_ACCESS)m->reg4=0x70;
             if(full_passes==3&&fault==LATE_PROTECT)m->status=4;
         }
+        if(!commands&&full_passes==3&&fault==JUST_BEFORE_WREN&&m->read_address==SP_BASE+SP_BLOCK+SP_PAGE)
+            m->reg4=0x70;
         if(commands==1&&m->read_address==SP_BASE+SP_BLOCK+SP_PAGE){
             header_read=true;
             if(fault==LOST_AFTER_HEADER)m->reg4=0x70;
@@ -143,7 +147,15 @@ int sp_macos_open(uint64_t id,sp_macos *native,sp_transport *io,char *e,size_t z
         char text[1025];memcpy(text,raw,count);text[count]=0;free(raw);
         CHECK(strstr(text,"\"restorable\":false")&&strstr(text,test_pin)&&!strstr(text,"TEST-42"));
         if(fault==OPEN_FAIL){snprintf(e,z,"Simulated open failure.");return -1;}
+        if(fault==BAD_SNAPSHOT||fault==EDIT_RECEIPT){
+            FILE *f=fopen(fault==BAD_SNAPSHOT?snapshot:receipt,"r+b");CHECK(f);
+            int first=fgetc(f);CHECK(first!=EOF);rewind(f);CHECK(fputc(first^1,f)!=EOF);CHECK(!fclose(f));
+        }
+        if(fault==OPEN_SNAPSHOT)CHECK(!chmod(snapshot,0644));
         if(fault==CHANGED_CHIP)device.jedec[2]=0x18;
+        if(fault==HIGH_LATCH)device.reg4=0xf0;
+        if(fault==STUCK_FF)device.reg4=0xff;
+        if(fault==AMBIGUOUS_FF)device.reg4=0x7f;
         if(fault==MISMATCH)device.blocked_enable=true;
         if(fault==WRITE_PROTECT)device.status=4;
         if(fault==CHANGED_FACTORY)device.flash[SP_BASE-1]^=1;
@@ -158,7 +170,7 @@ void sp_macos_close(sp_macos *native){
 static void test_cli_arguments(char **args){
     char *old;
     const struct {int index;char *value;} bad[]={
-        {4,"0"},{5,"--confirm"},{6,"ES07DC9"},{6,"ES07E30"},{6,"ES07D02"},
+        {4,"0"},{4,"+1"},{4,"-1"},{4," 1"},{5,"--confirm"},{6,"ES07DC9"},{6,"ES07E30"},{6,"ES07D02"},
         {8,"unknown"},{9,"--backup"},{10,""},{11,"--confirm"},{12,"ES07DC9"},{13,"--force"}
     };
     for(unsigned i=0;i<sizeof bad/sizeof bad[0];i++){
@@ -193,13 +205,13 @@ static void run_case(char **args,const uint8_t *image,size_t n){
     CHECK(opens==closes&&!device.erases&&!device.invalid_writes);
     if(fault<=WRONG_ROUTE&&fault!=SUCCESS)CHECK(!opens);
     if(fault>=BAD_CHIP&&fault<=OPEN_FAIL)CHECK(opens==1&&!latches&&!commands);
-    if(fault==CHANGED_CHIP)CHECK(opens==2&&!latches);
+    if(fault>=CHANGED_CHIP&&fault<=AMBIGUOUS_FF)CHECK(opens==2&&!latches);
     if(fault==MISMATCH)CHECK(latches==5);
     if(fault>=WRITE_PROTECT)CHECK(latches==1);
     if(fault>=PLACEHOLDER&&fault<=LATE_PROTECT)CHECK(!wren_count&&!commands);
     if(fault>=SHORT_HEADER&&fault<=LOST_AFTER_HEADER)CHECK(commands==1);
     if(fault==BAD_SECOND)CHECK(commands==2);
-    if(fault==SUCCESS||fault==LAST_CLEANUP){
+    if(fault==SUCCESS||fault==LAST_CLEANUP||fault==LOST_RESTORE){
         CHECK(full_passes==4&&header_read&&commands>2);
         CHECK(!memcmp(device.flash,reference,SP_BASE));
         CHECK(!memcmp(device.flash+SP_BASE,image,n));
@@ -207,7 +219,10 @@ static void run_case(char **args,const uint8_t *image,size_t n){
     }
     if(fault!=FIRST_CLEANUP&&fault!=LAST_CLEANUP)
         CHECK(device.gpio[0]==0xa2&&device.gpio[1]==0x30);
-    if(fault!=MISMATCH)CHECK(device.reg4==0x70&&device.reg426==0x22);
+    if(fault==LOST_RESTORE||fault==HIGH_LATCH)CHECK(device.reg4==0xf0&&device.reg426==0x22);
+    else if(fault==STUCK_FF)CHECK(device.reg4==0xff&&device.reg426==0x22);
+    else if(fault==AMBIGUOUS_FF)CHECK(device.reg4==0x7f&&device.reg426==0x22);
+    else if(fault!=MISMATCH)CHECK(device.reg4==0x70&&device.reg426==0x22);
     if(fault==SUCCESS||fault>=BAD_RECEIPT)CHECK(!access(snapshot,F_OK)&&!access(receipt,F_OK));
     else CHECK(access(snapshot,F_OK)&&access(receipt,F_OK));
     if(!access(snapshot,F_OK))CHECK(!unlink(snapshot));
@@ -239,6 +254,6 @@ int main(int argc,char **argv){
         fprintf(stderr,"V107 scenario %d\n",fault);run_case(args,image,n);
     }
     CHECK(!rmdir(dir));free(reference);free(image);
-    printf("V107 first update: %d simulated sessions and 13 invalid invocations passed. Synthetic factory data, no hardware.\n",COUNT);
+    printf("V107 first update: %d simulated sessions and 16 invalid invocations passed. Synthetic factory data, no hardware.\n",COUNT);
     return 0;
 }

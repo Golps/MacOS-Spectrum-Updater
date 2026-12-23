@@ -42,7 +42,7 @@ Factory/recovery partitions are preserved by the component planner, but power-lo
 
 ## Factory V107 snapshots
 
-A first update saves an 8 MiB file under **Show Backups in Finder → Factory** with a separate receipt and log. It contains private device data and an empty update slot. Restore cannot use it to reinstall V107. Never upload it, extract the factory firmware for installation or attempt a whole-chip rewrite. If an update stops after page programming starts, keep the files for qualified support.
+A first update saves an 8 MiB file under **Show Backups in Finder → Factory** with a separate receipt and log. It contains private device data and an empty update slot. Restore cannot use it to reinstall V107. Never upload it, extract the factory firmware for installation or attempt a whole-chip rewrite. If the updater cannot rule out a partial write, it stops offering installation, restore and the normal restart prompt for that session. Keep power and USB connected if possible. Save the diagnostic log and private snapshot and seek qualified support before restarting or retrying.
 
 ## If power or USB is lost
 

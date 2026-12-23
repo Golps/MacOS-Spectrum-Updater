@@ -72,6 +72,16 @@ enum FactoryStep: CaseIterable {
         model == "ES07D03" && release == FirmwareCatalog.beta03
     }
 
+    // Only an explicit CLI stop marker proves a failed session did not start
+    // programming. Missing output after preflight is an uncertain result.
+    static func needsRecovery(_ output: String) -> Bool {
+        let lines = output.split(separator: "\n")
+        return lines.contains { $0.hasPrefix("V107 preflight:") } &&
+               !lines.contains { $0 == "V107 stopped before programming. Nothing programmed." }
+    }
+
+    static let recoveryMessage = "Keep power and USB connected if possible. Save the log and private snapshot. Seek recovery guidance before restarting or retrying. Restore cannot use this snapshot."
+
     static let warning = """
     Use only if Information says V107 and the label says ES07D03. This first-update method has been tested in simulation only.
 

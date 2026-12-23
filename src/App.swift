@@ -2,7 +2,7 @@ import AppKit
 import UniformTypeIdentifiers
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private enum Stage { case checking, ready, working, powerCycle, finished, issue }
+    private enum Stage { case checking, ready, working, powerCycle, finished, issue, factoryRecovery }
     private var window: NSWindow!
     private var ui: GuidedUpdaterView!
     private var process: Process?
@@ -31,7 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var progressBuffer = ""
     private var failedOperation: FailedOperation = .discovery
     private var failureNeedsCycle = false
-    private var cyclePending: Bool { stage == .powerCycle || failureNeedsCycle }
+    private var cyclePending: Bool { stage == .powerCycle || stage == .factoryRecovery || failureNeedsCycle }
     private var comparison: ComparisonTarget?
     private var comparisonRelease: FirmwareRelease? {
         guard let comparison, comparison.matches(selectedMonitor, uniqueSerial: uniqueSelectedSerial,
@@ -274,6 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func primaryAction() {
         guard !busy else { return }
+        if stage == .factoryRecovery { showBackups(); return }
         if stage == .issue {
             switch recoveryAction {
             case .acknowledgeCycle:
@@ -406,6 +407,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.comparison = ComparisonTarget(release: entry, monitor: monitor, hadUniqueSerial: true)
                 self.stage = .powerCycle
                 self.activity = ""
+            } else if FactoryStep.needsRecovery(output) {
+                self.stage = .factoryRecovery
+                self.problemTitle = FailureNotice.describe(.install, output: output).title
+                self.activity = ""
+                self.connectionReviewed = false
             } else {
                 self.showProblem(self.failureExplanation(output), operation: .install, output: output, maintenance: true)
             }
@@ -555,6 +561,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             presentation = .restart(title: completedTitle, result: completedMessage, scaler: completedScaler, beta03: completedBeta03, enabled: process == nil)
         case .finished:
             presentation = .complete(title: completedTitle, result: completedMessage, hasChoices: imports.count > 1)
+        case .factoryRecovery:
+            presentation = GuidedPresentation(step: 3, title: problemTitle, message: FactoryStep.recoveryMessage,
+                                              primaryTitle: "Show Backups in Finder", primaryEnabled: !busy)
         case .issue:
             let step = failedOperation == .fileImport ? 1 : failedOperation == .discovery ? 2 : 3
             let advice = failureNeedsCycle ? "\n\nMaintenance ended. Unplug monitor DC power for 10 seconds, then reconnect before continuing." : ""

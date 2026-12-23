@@ -84,6 +84,19 @@ int main(int argc,char **argv) {
     uint32_t crc=sp_crc32(unknown,sn-4);for(unsigned i=0;i<4;i++)unknown[sn-4+i]=(uint8_t)(crc>>(24-8*i));
     sp_image ui;CHECK(!sp_validate_image(unknown,sn,&ui,e,sizeof e));CHECK(!sp_known_es07d03(ui.sha256));
     char unknown_path[256],raw_path[256],backup[256];snprintf(unknown_path,sizeof unknown_path,"%s/unknown.bin",directory);file_write(unknown_path,unknown,sn);
+    /* Even a different supported D03 stock target cannot redirect the
+       opt-in first-install verb. These checks run before opening a bridge. */
+    {
+        char *args[]={"test-updater","install-v107",argv[1],"--device","1",
+            "--auto-model","ES07D03","--sha256",SP_BETA03_SHA256,"--snapshot",backup,
+            "--label-confirm","ES07D03","--acknowledge-no-restore"};
+        snprintf(backup,sizeof backup,"%s/first.snapshot",directory);
+        CHECK(strcmp(si.sha256,SP_BETA03_SHA256));
+        cases++;CHECK(updater_main(14,args)==2&&!opens&&!writes);
+        args[2]=unknown_path;
+        cases++;CHECK(updater_main(14,args)==2&&!opens&&!writes);
+        CHECK(access(backup,F_OK)!=0);
+    }
     mock_contents=malloc(SP_LIMIT-SP_BASE);CHECK(mock_contents!=NULL);
     memset(mock_contents,0xa5,SP_LIMIT-SP_BASE);memcpy(mock_contents,stock,sn);
     snprintf(backup,sizeof backup,"%s/backup.bin",directory);
