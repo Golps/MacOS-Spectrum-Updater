@@ -42,7 +42,9 @@ Factory/recovery partitions are preserved by the component planner, but power-lo
 
 ## Factory V107 snapshots
 
-A first update saves an 8 MiB file under **Show Backups in Finder → Factory** with a separate receipt and log. It contains private device data and an empty update slot. Restore cannot use it to reinstall V107. Never upload it, extract the factory firmware for installation or attempt a whole-chip rewrite. If the updater cannot rule out a partial write, it stops offering installation, restore and the normal restart prompt for that session. Keep power and USB connected if possible. Save the diagnostic log and private snapshot and seek qualified support before restarting or retrying.
+A first update saves an 8 MiB file under **Show Backups in Finder → Factory** with a separate receipt and log. It contains private device data and an empty or unfinished update slot. Restore cannot use it to reinstall V107. Never upload it, extract the factory firmware for installation or attempt a whole-chip rewrite. If the updater cannot rule out a partial write, it stops offering installation, restore and the normal restart prompt for that session. Keep power and USB connected if possible. Save the diagnostic log and private snapshot and seek qualified support before restarting.
+
+If the monitor starts again and Information still shows V107, run **Factory V107…** again. It checks the factory image and the unfinished slot, writes the length page first if it is incomplete, and finishes the remaining pages without an erase. This has been tested in simulation only. It cannot help a monitor that no longer starts or connects over USB.
 
 ## If power or USB is lost
 

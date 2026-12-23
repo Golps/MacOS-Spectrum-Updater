@@ -64,6 +64,16 @@ bool sp_fw2_all_ff(const uint8_t *d,size_t n){
 /* ad-walker, ES07D03 issue #3. Check the reported whole-image pin only
    over the reported byte count, including the CRC trailer. Any difference
    in the actual factory format must fail closed, never expand the catalog. */
+/* A blank slot, or a first update that stopped partway. Every byte must be
+   able to become the target by clearing bits only, because this route never
+   erases. Everything outside the target must still be blank. */
+static bool fw2_accepts(const uint8_t *fw2,const uint8_t *target,size_t n){
+    for(size_t i=0;i<SP_LIMIT-SP_BASE;i++){
+        uint8_t want=i<n?target[i]:0xff;
+        if((fw2[i]&want)!=want)return false;
+    }
+    return true;
+}
 int sp_validate_v107_pair(const uint8_t *snapshot,size_t bytes,const uint8_t *target,size_t n,char *e,size_t z){
     sp_image info;
     if(!snapshot||bytes!=SP_LIMIT||!target||n!=SP_BETA03_SIZE)
@@ -71,7 +81,7 @@ int sp_validate_v107_pair(const uint8_t *snapshot,size_t bytes,const uint8_t *ta
     if(sp_validate_image(target,n,&info,e,z))return -1;
     if(!info.stock||strcmp(info.sha256,SP_BETA03_SHA256))
         return bad(e,z,"First update requires the exact stock Beta03 image.");
-    if(!sp_fw2_all_ff(snapshot+SP_BASE,SP_LIMIT-SP_BASE))
+    if(!fw2_accepts(snapshot+SP_BASE,target,n))
         return bad(e,z,"FW2 contains data. First update cannot erase or repair a slot.");
     uint32_t start=le32(snapshot+0x10000),end=le32(snapshot+0x1000c);
     if(start!=0x30080||end<=start||end>=SP_V107_SIZE-4||

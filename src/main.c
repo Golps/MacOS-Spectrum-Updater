@@ -32,7 +32,7 @@ static void usage(void){puts("Spectrum Updater 1.0.2 — macOS IPS firmware tool
 "App operations use --auto-model MODEL. Both modes verify installed firmware before writes.\n"
 "Shared installed scaler images may also require --label-confirm MODEL before writing.\n"
 "Automatic model verification requires a known compatible installed scaler image.\n"
-"install-v107 requires factory V107, blank FW2, an explicit DC cycle and stable USB identity.\n"
+"install-v107 requires factory V107, blank FW2 or its own unfinished write, and an explicit DC cycle.\n"
 "It cannot restore factory state. Loss of power or USB during writing can prevent boot.\n"
 "inspect is offline; devices reads the OS registry. backup/verify enter ISP and\n"
 "can interrupt the display. flash writes scaler FW2; flash-usb writes the paired hub/PD SPI.\n"

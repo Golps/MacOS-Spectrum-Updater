@@ -8,11 +8,13 @@ The new [memory-only first-update tests](../tests/test_first_update.c) run the C
 
 Tests also simulate changed snapshot or receipt contents, unexpected permissions and a register restore that acknowledged the command without restoring the original value. An uncertain first update cannot lead directly to a restart or another write from the app.
 
+The tests also finish a first update with a placeholder serial, a C22018 chip, a hub reset before the planned unplug, a slot left partway through a write and an incomplete length page. They reject a slot with one missing bit that only an erase could restore. Cancel requests during the power-cycle wait stop before any write, and later ones are ignored. After each of the injected transfer failures, the remaining flash contents still qualify for a second run.
+
 Outside the new path, tests reject a different stock D03 target and an unknown target before reaching USB. The first-update tests reject a high or ambiguous initial access register, a lost bit immediately before write enable, and unexpected changes during the planned power cycle.
 
 The transfer-level campaign covers every request from the final JEDEC check through readback of the length page and first payload page. At each request it injects a hard error, a short reply, a lost acknowledgement after the device processed the request and a persistent disconnect. It checks for no subsequent write enable or programming, no erase, confinement to the intended two pages and a cleanup attempt.
 
-The factory length is interpreted as the full package size including the CRC. The owner's actual V107 bytes are unavailable. A different layout, loader, digest, chip or inaccessible serial blocks this path. No new physical validation is claimed.
+The factory length is interpreted as the full package size including the CRC. The owner's actual V107 bytes are unavailable. A different layout, loader, digest or unsupported chip blocks this path. No new physical validation is claimed.
 
 ## 1.0.1 build 16
 
@@ -83,7 +85,7 @@ A torn length of `0xFFFFFFFC` would wrap to zero. The arithmetic cannot tell us 
 
 The normal write path erases the first block while the prior length is still present. Erasing the second block can then interrupt the length field itself. The source build keeps this ordering and adds a signature recheck only after matching all-`0xFF` reads. It never uses the result to authorize a write. The CLI and protocol tests cover failed probes, inconsistent reads, partial data, a blocked enable register and cleanup. The flash simulator completes erase in one step. It cannot validate a power cut inside an operation.
 
-For release review, check the factory fingerprint, chip ID, usable serial, access timing and cleanup on a recoverable ES07D03. Under uninterrupted power and USB, verify the resulting version, picture, hub and a clean restart. Treat recovery after power loss as unknown. Any future recovery claim would need separate evidence covering incomplete programming, DMA failures and later boot stages.
+For release review, check the factory fingerprint, chip ID, access timing and cleanup on a recoverable ES07D03. Under uninterrupted power and USB, verify the resulting version, picture, hub and a clean restart. Treat recovery after power loss as unknown. Any future recovery claim would need separate evidence covering incomplete programming, DMA failures and later boot stages.
 
 ## Outstanding work
 

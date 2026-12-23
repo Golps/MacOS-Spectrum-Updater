@@ -193,7 +193,7 @@ int sp_program(sp_session *s,const uint8_t *d,size_t n,const uint8_t *prior,size
 }
 int sp_restore(sp_session *s,const uint8_t *d,size_t n,sp_progress progress,void *context){sp_image info;if(sp_validate_backup(d,n,&info,s->error,sizeof s->error))return -1;return program_region(s,d,n,progress,context);}
 
-/* No block erase is necessary on a proven blank slot. Issue #4, ad-walker:
+/* No block erase is necessary on a blank slot or an unfinished first update. Issue #4, ad-walker:
    commit and verify the length page before any other program command. */
 static int first_page(sp_session *s,const uint8_t *image,size_t n,uint32_t offset){
     uint8_t page[SP_PAGE],enabled;
@@ -204,10 +204,14 @@ static int first_page(sp_session *s,const uint8_t *image,size_t n,uint32_t offse
     if(enabled!=s->enabled_reg4||!(enabled&0x80))
         return fail(s,"Flash access changed during first update. Operation stopped.");
     /* Check the entire destination page again, including any unwritten tail.
-       This is never used to repair a partially programmed slot. */
+       A page left by an interrupted first update is finished only if clearing
+       more bits is enough. There is never an erase. */
     if(read_page(s,SP_BASE+offset,page))return -1;
-    for(size_t i=0;i<SP_PAGE;i++)if(page[i]!=0xff)
-        return fail(s,"First-update page is no longer blank. Operation stopped.");
+    for(size_t i=0;i<SP_PAGE;i++){
+        uint8_t want=i<count?image[offset+i]:0xff;
+        if((page[i]&want)!=want)
+            return fail(s,"First-update page holds unexpected data. Operation stopped.");
+    }
     if(!memcmp(page,image+offset,count))return 0;
     s->first_page_attempted=true;
     if(program_page(s,SP_BASE+offset,image+offset,count)||
@@ -225,7 +229,7 @@ int sp_program_v107(sp_session *s,const uint8_t *image,size_t n,const uint8_t *s
                     sp_progress progress,void *context){
     if(!s->v107_session||!s->flash_ready||!s->reg4_saved||!sp_v107_geometry(s)||
        (s->reg4&0x80)||s->enabled_reg4==0xff||s->enabled_reg4!=(uint8_t)(s->reg4|0x80))
-        return fail(s,"First update requires verified 8 MiB C22017 flash access.");
+        return fail(s,"First update requires verified C22017 or C22018 flash access.");
     if(sp_validate_v107_pair(saved,bytes,image,n,s->error,sizeof s->error))return -1;
     uint8_t page[SP_PAGE],st,enabled;
     /* Match both halves, including device-specific data outside the package.
@@ -237,8 +241,9 @@ int sp_program_v107(sp_session *s,const uint8_t *image,size_t n,const uint8_t *s
         if(progress&&at%SP_BLOCK==0)progress(context,"Rechecking",at+SP_PAGE,SP_LIMIT);
     }
     if(progress)progress(context,"Rechecking",SP_LIMIT,SP_LIMIT);
+    uint8_t jedec[3];memcpy(jedec,s->jedec,sizeof jedec);
     if(identify(s))return -1;
-    if(!sp_v107_geometry(s))return fail(s,"First-update geometry changed. Nothing programmed.");
+    if(!sp_v107_geometry(s)||memcmp(jedec,s->jedec,sizeof jedec))return fail(s,"First-update geometry changed. Nothing programmed.");
     if(reg4_read(s,&enabled)||status(s,&st))return -1;
     if(enabled!=s->enabled_reg4||st)
         return fail(s,"First-update access or protection changed. Nothing programmed.");

@@ -51,9 +51,11 @@ Wait for maintenance to finish and follow the displayed restart instructions. Ke
 
 ### Factory V107 is unavailable or stops
 
-Only a physical **ES07D03** with Information showing V107 and the original **V108 Beta 3** can use [the separate first-update review](UPDATE-GUIDE.md#factory-v107-first-update). A placeholder serial, multiple devices, a different chip, any data in FW2 or an unrecognized factory image prevent this route. Do not change the selected model or force a second attempt.
+Only a physical **ES07D03** with Information showing V107 and the original **V108 Beta 3** can use [the separate first-update review](UPDATE-GUIDE.md#factory-v107-first-update). Multiple devices, a different chip, an unrecognized factory image or FW2 data from anything other than this route’s own unfinished write prevent it. A placeholder serial does not. Do not change the selected model.
 
-A power-cycle timeout, early reconnect or different USB route cancels the operation. If it stopped while waiting, restore monitor power. If programming began or write status is uncertain, keep the private snapshot and log and follow [Recovery](RECOVERY.md). The snapshot cannot restore V107.
+If the first update stopped while writing and the monitor starts again on V107, choose **Factory V107…** again. It keeps the pages that already match and writes the rest. The normal installer refuses this slot because the image is incomplete.
+
+A power-cycle timeout, **Cancel** or a different USB route ends the operation before anything is written. Reconnecting before ten seconds repeats the unplug prompt. If it stopped while waiting, restore monitor power. If programming began or write status is uncertain, keep the private snapshot and log and follow [Recovery](RECOVERY.md). The snapshot cannot restore V107.
 
 ## Flash-access enable mismatch
 

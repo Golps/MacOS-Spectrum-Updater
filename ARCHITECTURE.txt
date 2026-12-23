@@ -41,7 +41,8 @@ complete erase span. Backup restoration is a separate complete-FW2 route.
 
 First update is an explicit ES07D03 V107 to stock Beta03 operation only.
 Two complete 8 MiB snapshots must match. Require the factory pin, package and
-application checksums, an identical 64 KiB loader, all-FF FW2 and C22017.
+application checksums, an identical 64 KiB loader and C22017 or C22018. FW2 must
+be all-FF or a prefix of its own unfinished write that needs no erase.
 Sync a private non-restorable snapshot and receipt. After a prompted DC cycle,
 check the single bridge identity, enable access before the next bulk read,
 and compare the entire flash against the snapshot. No erase. Program the page
@@ -103,7 +104,7 @@ a reviewed recovery procedure rather than a guessed chip rewrite.
 Visible logs omit paths and commands, show semantic success/error colors with text
 markers, and follow incoming lines only when the reader is already at the bottom.
 The main connection name is Spectrum monitor; controller names remain in logs.
-The app holds a macOS idle-sleep assertion during maintenance.
+The app holds macOS system and display idle-sleep assertions during maintenance.
 UI imports remain private temporary snapshots and are removed on normal quit.
 Installed versions need a DC power cycle. The information screen reports scaler;
 hub/PD may appear separately. Optional component comparisons read the bytes

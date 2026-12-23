@@ -53,7 +53,7 @@ Some recognized scaler images are shared across compatible models. Those establi
 
 ### Factory-only ES07D03
 
-The [Factory V107 option](UPDATE-GUIDE.md#factory-v107-first-update) is restricted to the exact reported V107 factory image with a matching loader, fully blank FW2, stock V108 Beta 3, C22017 and one identifiable, directly paired bridge. The owner used a different tool and did not report a JEDEC ID or serial. The match on that unit remains unknown. This route has simulation coverage only. It does not authorize hub, PD, restore or other models.
+The [Factory V107 option](UPDATE-GUIDE.md#factory-v107-first-update) is restricted to the exact reported V107 factory image with a matching loader, stock V108 Beta 3, C22017 or C22018, one directly paired bridge, and an FW2 slot that is blank or holds an unfinished write from this same route. A placeholder serial is accepted. The owner used a different tool and did not report a JEDEC ID or serial. The match on that unit remains unknown. This route has simulation coverage only. It does not authorize hub, PD, restore or other models.
 
 ## USB topology matters
 

@@ -53,7 +53,7 @@ A monitor can work from its factory firmware (FW1) while the update slot (FW2) a
 
 **The normal installer and Restore stop on blank FW2.** Keep the log. Changing the model or timing a normal install at power-on cannot prove compatibility.
 
-**Source build 1.0.2 adds a separate Factory V107… option.** It is limited to the ES07D03 label, a matching factory image and loader, an unused slot, an 8 MiB C22017 chip, a single identifiable USB connection, and the original V108 Beta 3 package. The app saves a private snapshot and prompts for a planned power cycle before writing. It skips erases, writes and checks the length page first, then verifies the whole chip. Restart again only when the app confirms success and prompts you. Restore cannot use the snapshot.
+**Source build 1.0.2 adds a separate Factory V107… option.** It is limited to the ES07D03 label, a matching factory image and loader, an unused slot (or one left by its own interrupted write), a C22017 or C22018 chip, a single USB connection, and the original V108 Beta 3 package. Allow about 70 minutes. The app saves a private snapshot and prompts for a planned power cycle before writing. It skips erases, writes and checks the length page first, then verifies the whole chip. Restart again only when the app confirms success and prompts you. Restore cannot use the snapshot.
 
 **Tested in simulation only.** The owner used a different tool. We have no physical validation of this route in Spectrum Updater. [Read the requirements and prompts](docs/UPDATE-GUIDE.md#factory-v107-first-update) and [what can stop the update](docs/TROUBLESHOOTING.md#fw2-appears-blank).
 

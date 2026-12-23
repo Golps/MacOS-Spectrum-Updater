@@ -55,8 +55,8 @@ int sp_program(sp_session *, const uint8_t *, size_t, const uint8_t *, size_t, s
 /* Recheck a complete, durable V107 snapshot against the reconnected monitor.
  * This entry point has no erase operation or restore mode. */
 static inline bool sp_v107_geometry(const sp_session *s){
-    return s->geometry_known && s->flash_capacity==SP_LIMIT &&
-           s->jedec[0]==0xc2 && s->jedec[1]==0x20 && s->jedec[2]==0x17;
+    return s->geometry_known && s->flash_capacity>=SP_LIMIT &&
+           s->jedec[0]==0xc2 && s->jedec[1]==0x20 && (s->jedec[2]==0x17 || s->jedec[2]==0x18);
 }
 int sp_program_v107(sp_session *, const uint8_t *, size_t, const uint8_t *, size_t, sp_progress, void *);
 int sp_restore(sp_session *, const uint8_t *, size_t, sp_progress, void *);

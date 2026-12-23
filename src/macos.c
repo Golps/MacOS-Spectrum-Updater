@@ -95,9 +95,25 @@ int sp_macos_open_paired_hub(uint64_t requested,sp_macos *m,sp_transport *t,char
     return open_role(hub,0x2822,m,t,err,z);
 }
 
-uint32_t sp_macos_keep_awake(char *err,size_t z){IOPMAssertionID id=kIOPMNullAssertionID;
-    IOReturn r=IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleSystemSleep,kIOPMAssertionLevelOn,CFSTR("Spectrum firmware maintenance"),&id);
-    if(r!=kIOReturnSuccess||id==kIOPMNullAssertionID){snprintf(err,z,"Cannot keep the Mac awake for firmware maintenance. Nothing sent.");return 0;}
+/* The display must stay on too. When the Mac blanks its output the scaler can
+ * enter standby, which resets the monitor's hub and ends the USB session. */
+static IOPMAssertionID display_awake=kIOPMNullAssertionID;
+static IOPMAssertionID hold_awake(CFStringRef type){
+    IOPMAssertionID id=kIOPMNullAssertionID;
+    IOReturn r=IOPMAssertionCreateWithName(type,kIOPMAssertionLevelOn,CFSTR("Spectrum firmware maintenance"),&id);
+    return r==kIOReturnSuccess?id:kIOPMNullAssertionID;
+}
+uint32_t sp_macos_keep_awake(char *err,size_t z){
+    IOPMAssertionID id=hold_awake(kIOPMAssertionTypePreventUserIdleSystemSleep);
+    if(id!=kIOPMNullAssertionID)display_awake=hold_awake(kIOPMAssertionTypePreventUserIdleDisplaySleep);
+    if(id==kIOPMNullAssertionID||display_awake==kIOPMNullAssertionID){
+        sp_macos_release_awake(id);
+        snprintf(err,z,"Cannot keep the Mac and its display awake for firmware maintenance. Nothing sent.");return 0;
+    }
     return id;
 }
-void sp_macos_release_awake(uint32_t id){if(id)IOPMAssertionRelease(id);}
+void sp_macos_release_awake(uint32_t id){
+    if(display_awake!=kIOPMNullAssertionID)IOPMAssertionRelease(display_awake);
+    display_awake=kIOPMNullAssertionID;
+    if(id)IOPMAssertionRelease(id);
+}

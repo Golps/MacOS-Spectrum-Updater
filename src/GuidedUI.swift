@@ -24,6 +24,7 @@ struct GuidedPresentation: Equatable {
     var running = false
     var progress: Double? = nil
     var finished = false
+    var cancellable = false // the primary button stays usable while running
 
     static func ready(_ release: FirmwareRelease, enabled: Bool) -> Self {
         let usb = release.component == .scaler ? "" : " Disconnect USB accessories and power the Mac independently."
@@ -389,10 +390,10 @@ final class GuidedUpdaterView: NSView {
         activityLabel.stringValue = state.activity
         activityLabel.isHidden = state.activity.isEmpty
         primaryButton.title = state.primaryTitle
-        primaryButton.keyEquivalent = state.finished ? "" : "\r"
+        primaryButton.keyEquivalent = state.finished ? "" : state.cancellable ? "\u{1b}" : "\r"
         primaryButton.isHidden = state.finished
         showBackupsButton.isEnabled = !state.running
-        primaryButton.isEnabled = state.primaryEnabled && !state.running
+        primaryButton.isEnabled = state.primaryEnabled && (!state.running || state.cancellable)
         firmwarePopup.isEnabled = !state.running
         importButton.isEnabled = !state.running
         modelPopup.isEnabled = !state.running

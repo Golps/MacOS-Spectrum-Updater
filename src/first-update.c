@@ -2,7 +2,7 @@
  * No GPIO, ISP or debug setup is performed by passive application discovery. */
 #include "first-update.h"
 #include "macos.h"
-#include <ctype.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,34 +11,34 @@
 
 static void tell(const char *line){puts(line);fflush(stdout);}
 
-static bool usable_serial(const char *text){
-    char norm[256];size_t count=0;bool zeros=true,ffs=true;
-    for(const unsigned char *p=(const unsigned char *)text;*p;p++){
-        if(*p>127||count>=sizeof norm-1)return false;
-        if(!isalnum(*p))continue;
-        char c=(char)tolower(*p);
-        norm[count++]=c;zeros=zeros&&c=='0';ffs=ffs&&c=='f';
-    }
-    norm[count]=0;
-    return count>0&&!zeros&&!ffs&&strcmp(norm,"0000000000000001")&&
-           strcmp(norm,"unknown")&&strcmp(norm,"none")&&strcmp(norm,"null")&&strcmp(norm,"na");
-}
-
 static bool same_bridge(const sp_bridge *a,const sp_bridge *b){
     return a->location==b->location&&!strcmp(a->product,b->product)&&!strcmp(a->serial,b->serial);
 }
 
+static void ask_unplug(void){tell("V107 cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt.");}
+#define UNPLUG_LIMIT_MS (60u*60u*1000u)
+#define RECONNECT_LIMIT_MS (30u*60u*1000u)
+
+/* SIGINT and SIGTERM are ignored for the whole session except this wait,
+ * when the USB device is closed and nothing has been programmed. */
+static volatile sig_atomic_t cancelled;
+static void request_cancel(int signal_number){(void)signal_number;cancelled=1;}
+
 /* Require a witnessed disconnect, ten continuous seconds of absence, then
  * one new registry ID on the same physical route. A matching port alone is
- * insufficient. Timeout, an early return or an ambiguous scan cancels. */
-static int wait_for_cycle(const sp_bridge *before,sp_bridge *after,const sp_transport *io,
-                          char *err,size_t z){
-    uint64_t start=io->clock_ms(io->context),gone=0;
+ * insufficient. The hub can also reset by itself when the scaler changes
+ * power state, so a shorter absence only starts the wait again. A different
+ * identity, an ambiguous scan, a timeout or a cancel request stops. */
+static int watch_cycle(const sp_bridge *selected,sp_bridge *after,const sp_transport *io,
+                       char *err,size_t z){
+    uint64_t start=io->clock_ms(io->context),gone=0,registry=selected->registry;
     bool absent=false,ready=false;
-    tell("V107 cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt.");
-    for(unsigned polls=0;polls<9000;polls++){
+    ask_unplug();
+    while(!cancelled){
         uint64_t now=io->clock_ms(io->context);
-        if(now-start>=180000)break;
+        if(absent?now-gone>=RECONNECT_LIMIT_MS:now-start>=UNPLUG_LIMIT_MS){
+            snprintf(err,z,"First-update power-cycle timeout. Nothing programmed.");return -1;
+        }
         int present=sp_macos_single_bridge(after,err,z);
         if(present<0)return -1;
         if(!present){
@@ -47,19 +47,34 @@ static int wait_for_cycle(const sp_bridge *before,sp_bridge *after,const sp_tran
                 ready=true;tell("V107 cycle: reconnect monitor DC now. Keep power and USB connected until finished.");
             }
         }else{
-            if(!same_bridge(before,after)||(!absent&&after->registry!=before->registry)){
+            if(!same_bridge(selected,after)){
                 snprintf(err,z,"First-update bridge identity or connection changed.");return -1;
             }
-            if(absent){
-                if(!ready||after->registry==before->registry){
-                    snprintf(err,z,"First-update reconnect was early or the registry ID did not change.");return -1;
+            if(ready){
+                if(after->registry==registry){
+                    snprintf(err,z,"First-update registry ID did not change after the power cycle.");return -1;
                 }
                 return 0;
             }
+            registry=after->registry;
+            if(absent){absent=false;ask_unplug();}
         }
-        io->sleep_ms(io->context,20);
+        io->sleep_ms(io->context,absent?20:250);
     }
-    snprintf(err,z,"First-update power-cycle timeout. Nothing programmed.");return -1;
+    return -1;
+}
+
+static int wait_for_cycle(const sp_bridge *selected,sp_bridge *after,const sp_transport *io,
+                          char *err,size_t z){
+    struct sigaction allow={0},old_int,old_term;
+    cancelled=0;allow.sa_handler=request_cancel;
+    sigaction(SIGINT,&allow,&old_int);sigaction(SIGTERM,&allow,&old_term);
+    int rc=watch_cycle(selected,after,io,err,z);
+    sigaction(SIGINT,&old_int,NULL);sigaction(SIGTERM,&old_term,NULL);
+    /* Checked after signals are ignored again, so a late request cannot be
+     * accepted and then overtaken by programming. */
+    if(cancelled){snprintf(err,z,"First update cancelled. Nothing programmed.");return -1;}
+    return rc;
 }
 
 static int close_session(sp_macos *native,sp_session *s,int rc){
@@ -85,7 +100,8 @@ static int verify_private_file(const char *path,const uint8_t *data,size_t bytes
     return 0;
 }
 
-static int snapshot_receipt(const char *path,const uint8_t *saved,const sp_bridge *bridge,bool recheck,
+static int snapshot_receipt(const char *path,const uint8_t *saved,const sp_bridge *bridge,
+                            const uint8_t jedec[3],bool recheck,
                             char *err,size_t z){
     char digest[65],receipt[512],receipt_path[4096],unit[65];
     sp_sha256(saved,SP_LIMIT,digest);
@@ -97,8 +113,8 @@ static int snapshot_receipt(const char *path,const uint8_t *saved,const sp_bridg
     len=snprintf(receipt,sizeof receipt,
         "{\"kind\":\"factory-v107\",\"restorable\":false,\"bytes\":%u,"
         "\"raw_sha256\":\"%s\",\"factory_sha256\":\"%s\",\"target_sha256\":\"%s\","
-        "\"serial_sha256\":\"%s\",\"jedec\":\"C22017\"}\n",
-        SP_LIMIT,digest,SP_V107_SHA256,SP_BETA03_SHA256,unit);
+        "\"serial_sha256\":\"%s\",\"jedec\":\"%02X%02X%02X\"}\n",
+        SP_LIMIT,digest,SP_V107_SHA256,SP_BETA03_SHA256,unit,jedec[0],jedec[1],jedec[2]);
     if(len<0||(size_t)len>=sizeof receipt){
         snprintf(err,z,"First-update receipt encoding failed.");return -1;
     }
@@ -118,7 +134,7 @@ static int preflight(sp_session *s,uint8_t *saved,const uint8_t *image,size_t n,
     printf("V107 flash profile: JEDEC %02X%02X%02X, %u MiB.\n",
            s->jedec[0],s->jedec[1],s->jedec[2],s->flash_capacity/1048576u);fflush(stdout);
     if(!sp_v107_geometry(s)){
-        snprintf(s->error,sizeof s->error,"First update requires an 8 MiB C22017 flash chip.");
+        snprintf(s->error,sizeof s->error,"First update requires a C22017 or C22018 flash chip.");
         return -1;
     }
     uint8_t *second=malloc(SP_LIMIT);
@@ -131,6 +147,8 @@ static int preflight(sp_session *s,uint8_t *saved,const uint8_t *image,size_t n,
     }
     if(sp_check_scaler_signature(s))goto done;
     rc=sp_validate_v107_pair(saved,SP_LIMIT,image,n,s->error,sizeof s->error);
+    if(!rc&&!sp_fw2_all_ff(saved+SP_BASE,SP_LIMIT-SP_BASE))
+        tell("V107 unfinished first update found. Every written byte fits stock Beta03. Continuing it.");
 done:
     free(second);return rc;
 }
@@ -140,12 +158,11 @@ int sp_install_v107(uint64_t id,const uint8_t *image,size_t n,const char *path,
     sp_bridge selected={0},again={0};
     sp_macos native={0};sp_session read={0},write={0};
     char err[256]={0};int rc=-1;
-    bool opened=false,cycle_started=false;
+    bool opened=false,cycle_started=false,verified=false;
     uint8_t *saved=malloc(SP_LIMIT);
     if(!saved){fprintf(stderr,"Out of memory. Nothing sent.\n");return -1;}
-    if(sp_macos_single_bridge(&selected,err,sizeof err)!=1||selected.registry!=id||
-       !usable_serial(selected.serial)){
-        fprintf(stderr,"%s Nothing sent.\n",err[0]?err:"First update needs a single selected monitor with a usable serial.");
+    if(sp_macos_single_bridge(&selected,err,sizeof err)!=1||selected.registry!=id){
+        fprintf(stderr,"%s Nothing sent.\n",err[0]?err:"First update needs a single selected monitor.");
         goto done;
     }
     if(sp_macos_open(id,&native,&read.io,err,sizeof err))goto error;
@@ -154,11 +171,7 @@ int sp_install_v107(uint64_t id,const uint8_t *image,size_t n,const char *path,
     int checked=preflight(&read,saved,image,n,progress,context);
     if(checked)fprintf(stderr,"%s\n",read.error);
     if(close_session(&native,&read,checked))goto done;
-    if(snapshot_receipt(path,saved,&selected,false,err,sizeof err))goto error;
-    if(sp_macos_single_bridge(&again,err,sizeof err)!=1||again.registry!=id||!same_bridge(&selected,&again)){
-        if(!err[0])snprintf(err,sizeof err,"Selected bridge changed after factory preflight.");
-        goto error;
-    }
+    if(snapshot_receipt(path,saved,&selected,read.jedec,false,err,sizeof err))goto error;
     cycle_started=true;
     if(wait_for_cycle(&selected,&again,&read.io,err,sizeof err))goto error;
     uint64_t seen=read.io.clock_ms(read.io.context);
@@ -168,16 +181,17 @@ int sp_install_v107(uint64_t id,const uint8_t *image,size_t n,const char *path,
     /* No bulk reads or disk activity between reconnect and enable. Keep all
        existing entry waits, the scaler signature, JEDEC and register checks. */
     write.v107_session=true;
-    if(sp_begin(&write)||!sp_v107_geometry(&write)||sp_flash_setup(&write)){
+    if(sp_begin(&write)||!sp_v107_geometry(&write)||memcmp(write.jedec,read.jedec,sizeof read.jedec)||
+       sp_flash_setup(&write)){
         fprintf(stderr,"V107 setup stopped %llu ms after detecting the returning bridge. %s\n",
                 (unsigned long long)(write.io.clock_ms(write.io.context)-seen),
                 write.error[0]?write.error:"First-update geometry changed on reconnect.");
     }else{
         printf("V107 flash access confirmed %llu ms after detecting the returning bridge.\n",
                (unsigned long long)(write.io.clock_ms(write.io.context)-seen));fflush(stdout);
-        if(snapshot_receipt(path,saved,&selected,true,err,sizeof err))fprintf(stderr,"%s\n",err);
+        if(snapshot_receipt(path,saved,&selected,read.jedec,true,err,sizeof err))fprintf(stderr,"%s\n",err);
         else if(sp_program_v107(&write,image,n,saved,SP_LIMIT,progress,context))fprintf(stderr,"%s\n",write.error);
-        else{tell("V107 programming and full 8 MiB readback succeeded.");rc=0;}
+        else{tell("V107 programming and full 8 MiB readback succeeded.");verified=true;rc=0;}
     }
     rc=close_session(&native,&write,rc);
     goto done;
@@ -185,7 +199,9 @@ error:
     fprintf(stderr,"%s\n",err);
 done:
     if(rc&&!write.first_page_attempted)tell("V107 stopped before programming. Nothing programmed.");
-    if(rc&&write.first_page_attempted)
+    if(rc&&verified)
+        tell("V107 firmware verified, but session cleanup failed. Follow the 10-second monitor DC power-cycle instructions.");
+    else if(rc&&write.first_page_attempted)
         tell("V107 maintenance failed after programming began. Keep power and USB connected if possible. Review recovery guidance before restarting.");
     else if(opened&&!cycle_started)tell("ISP session ended. Follow the 10-second monitor DC power-cycle instructions.");
     if(cycle_started)tell("V107 reconnect stopped. No programming started. Restore monitor power if disconnected.");

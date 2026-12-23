@@ -60,7 +60,7 @@ Click **Install** for the selected component and read the confirmation. For scal
 
 A normal installation follows these steps.
 
-1. Acquires the shared operation lock and holds a macOS idle-sleep assertion.
+1. Acquires the shared operation lock and keeps the Mac and its display awake.
 2. Checks the selected model against recognized installed scaler firmware. When the installed image is shared across model profiles and the target narrows compatibility, the engine also requires the matching physical-label confirmation before erase.
 3. Identifies supported flash/controller geometry and, for hub/PD, the directly paired USB controller and shared-flash layout.
 4. Reads the required flash contents twice and checks that they match.
@@ -72,14 +72,16 @@ An unknown image, incompatible profile, unsupported chip/layout, protected SPI s
 
 ### Factory V107 first update
 
-This is a **separate, simulation-tested route**. Only consider it if the physical label says **ES07D03**, Information shows **V107**, and you have the original **V108 Beta 3 (1169-E771)**. Normal installation and Restore will stop on a blank update slot. Do not use this option to repair a failed update or bypass another check.
+This is a **separate, simulation-tested route**. Only consider it if the physical label says **ES07D03**, Information shows **V107**, and you have the original **V108 Beta 3 (1169-E771)**. Normal installation and Restore will stop on a blank update slot. Do not use this option to repair a failed normal update or bypass another check. It can finish its own interrupted write.
 
-1. Use a separately powered Mac with an internal display or a second screen. Connect only one Spectrum, directly. Leave the data cable in place. A usable serial and the paired USB bridge are required.
+Allow about 70 minutes. Reading the chip is slow: expect about 30 minutes before the unplug prompt and about 15 more after reconnecting before the first write. These are estimates from a [published read speed](https://github.com/niklas389/dough_es07d03_firmware/blob/main/docs/flash-reference.md) on Linux.
+
+1. Use a separately powered Mac with an internal display or a second screen. Connect only one Spectrum, directly. Leave the data cable in place. The paired USB bridge is required. A placeholder serial is fine.
 2. After typing the physical label, choose **Factory V107…**. Review the warning. **Cancel** is the default. **Check V107 and Install** authorizes the update to start after the planned restart if every check passes.
-3. Keep power connected while two full reads are compared. The app checks the exact factory image, loader, empty slot and chip. It saves a private 8 MiB snapshot and receipt in **Show Backups in Finder → Factory**. This is evidence for diagnosis. Restore cannot return the monitor to V107.
-4. **Only when the app says “Unplug monitor DC power”**, remove that DC cable. Keep USB attached. Wait until the prompt changes to **Reconnect monitor DC now**. The app waits for at least ten seconds of absence. To cancel before unplugging, leave the monitor connected until the three-minute timeout.
+3. Keep power connected while two full reads are compared. The app checks the exact factory image, loader, update slot and chip. It saves a private 8 MiB snapshot and receipt in **Show Backups in Finder → Factory**. This is evidence for diagnosis. Restore cannot return the monitor to V107.
+4. **Only when the app says “Unplug monitor DC power”**, remove that DC cable. Keep USB attached. Wait until the prompt changes to **Reconnect monitor DC now**. The app waits for at least ten seconds of absence. A sound plays when it is time to act. The app waits up to an hour for you to unplug, then up to 30 minutes for you to reconnect. **Cancel** works until power returns. If the monitor’s hub resets by itself, the app asks you to unplug again.
 5. Reconnect DC once. Do not unplug anything again until verification and cleanup finish. The app checks the returning connection, requests access and rechecks the full chip against the saved snapshot. If the checks pass, it writes the length page first, checks every programmed page and verifies all 8 MiB.
-6. If the app confirms successful verification and cleanup, follow the final power-cycle instructions. Confirm the Information screen, picture and USB hub. If anything fails, keep the log and private snapshot and read [Recovery](RECOVERY.md). Never upload a snapshot to an issue. If a write may be incomplete, keep power and USB connected if possible and seek recovery guidance before restarting.
+6. If the app confirms successful verification and cleanup, follow the final power-cycle instructions. Confirm the Information screen, picture and USB hub. If anything fails, keep the log and private snapshot and read [Recovery](RECOVERY.md). Never upload a snapshot to an issue. If a write may be incomplete, keep power and USB connected if possible and seek recovery guidance before restarting. If the monitor starts again and still shows V107, choose **Factory V107…** again to finish the update.
 
 The owner who reported success used a separate tool. We have not verified a successful first update on physical hardware with this app. See [Validation](VALIDATION.md).
 
@@ -93,7 +95,7 @@ Diagnostics stay visible. Green checks indicate successful checks/results; red c
 
 If you scroll up, new messages preserve your position. When you are already at the bottom, the log follows new messages. **Copy Log** copies the visible sanitized diagnostics. Review any diagnostic text before sharing it publicly.
 
-Do not disconnect monitor DC power or USB during writing. The screen may go black during maintenance, and USB devices connected through the monitor may be unavailable. Let the app finish; the sleep assertion does not protect against an unplugged cable, a crash, or a forced shutdown.
+Do not disconnect monitor DC power or USB during writing. The screen may go black during maintenance, and USB devices connected through the monitor may be unavailable. Let the app finish. Keeping the Mac awake does not protect against an unplugged cable, a crash, or a forced shutdown.
 
 ## 6. Complete the power cycle
 

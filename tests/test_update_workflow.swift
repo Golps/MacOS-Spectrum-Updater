@@ -53,6 +53,7 @@ import Foundation
         }
         let fw2Cases = [
             ("FW2 appears blank. Both 4 MiB reads returned only 0xFF.", "unused or unreadable"),
+            ("FW2 appears blank. Both 4 MiB reads returned only 0xFF.", "Factory V107… option"),
             ("FW2 read check failed. Scaler signature recheck failed.", "signature check failed"),
             ("Current FW2 validation failed: Current FW2 footer invalid", "failed validation")
         ]
@@ -94,6 +95,12 @@ import Foundation
         }
         factory.consume(prompts[0].0)
         precondition(factory == .writing)
+        // A hub reset before the unplug asks again instead of moving on.
+        var blinked = FactoryStep.hold
+        blinked.consume(prompts[0].0)
+        precondition(blinked == .disconnect && blinked.needsAttention)
+        precondition(FactoryStep.allCases.filter(\.canCancel) == [.disconnect, .hold, .reconnect])
+        precondition(FactoryStep.allCases.filter(\.needsAttention) == [.disconnect, .reconnect])
         let begun = "V107 preflight: checking\n"
         for (output, title) in [
             ("V107 stopped before programming. Nothing programmed.", "Stopped before writing"),
@@ -108,7 +115,10 @@ import Foundation
         precondition(FactoryStep.needsRecovery(begun + "Session cleanup errors: 1."))
         precondition(FactoryStep.needsRecovery(begun))
         precondition(!FactoryStep.needsRecovery("No bridge. Nothing sent."))
-        precondition(FactoryStep.recoveryMessage.contains("before restarting"))
+        let matched = begun + "V107 programming and full 8 MiB readback succeeded.\n"
+        precondition(FactoryStep.verified(matched + "Session cleanup errors: 1."))
+        precondition(!FactoryStep.verified(begun + "Programming 0/1344628\nSession cleanup errors: 1."))
+        precondition(FactoryStep.recoveryMessage.contains("before restarting") && FactoryStep.recoveryMessage.contains("again to finish"))
         print("Factory V107 routing, power prompts and failure notices passed.")
         print("Confirmation and failure-phase checks passed.")
         print("Failure actions, power-cycle gates and comparison identity checks passed.")

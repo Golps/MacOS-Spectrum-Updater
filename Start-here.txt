@@ -44,8 +44,9 @@ First update from factory V107 (simulation only)
 Only for a physical ES07D03 showing V107, using the original V108 Beta 3.
 Choose Factory V107... at review only if you understand the risk. Use a
 separately powered Mac with a built-in or second screen. You need one direct
-connection, a usable serial, the exact factory image, a fully blank FW2 slot
-and an 8 MiB C22017 chip.
+connection, the exact factory image, a C22017 or C22018 chip and a blank FW2
+slot, or one left by an earlier Factory V107 attempt that stopped early.
+Allow about 70 minutes. Expect the unplug prompt after about 30. A sound plays.
 The 8 MiB snapshot is private evidence. Restore cannot use it.
 Unplug the monitor's DC cable ONLY at the dedicated prompt. Leave USB connected.
 Wait for Reconnect monitor DC now. Reconnect once. Writing starts automatically
@@ -53,6 +54,7 @@ if all checks pass. Never unplug either cable during writing or verification.
 Restart again only after the app confirms success and asks you to do so.
 If writing stops early, keep power and USB connected if possible and seek
 recovery guidance before restarting. The monitor may be unable to start.
+If it does start and still shows V107, choose Factory V107... again to finish.
 
 Thanks to ad-walker for the V107 report and proposed sequence. This option
 skips erases and writes and verifies the length page first. See issues 3 and 4.

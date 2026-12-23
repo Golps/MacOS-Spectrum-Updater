@@ -3,6 +3,11 @@
 ## 1.0.2 — build 17
 
 - Add a separate, explicitly confirmed first update for the reported ES07D03 V107 factory image and stock V108 Beta 3. Save an 8 MiB diagnostic snapshot, check the returning monitor, skip erases, write the length page first and verify the whole chip. Hardware validation is pending.
+- Accept placeholder USB serials and the 16 MiB C22018 chip in the first update. The full-chip comparison, single connection and matching USB route are still required.
+- Finish a first update that stopped partway by running it again. It continues only when every existing byte fits stock Beta 3 without an erase.
+- Wait up to an hour for the monitor to be unplugged, play a sound when action is needed and allow Cancel until power returns. A hub reset before the unplug repeats the prompt.
+- Keep the Mac’s display awake during all maintenance, because a blanked output can put the scaler in standby and reset the monitor’s hub.
+- Show the normal power-cycle step when a first update verified but its session cleanup failed.
 
 - Explain the need for uninterrupted power and USB and the limits of recovery after an unexpected interruption.
 

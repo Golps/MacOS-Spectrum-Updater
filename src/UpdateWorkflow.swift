@@ -80,12 +80,20 @@ enum FactoryStep: CaseIterable {
                !lines.contains { $0 == "V107 stopped before programming. Nothing programmed." }
     }
 
-    static let recoveryMessage = "Keep power and USB connected if possible. Save the log and private snapshot. Seek recovery guidance before restarting or retrying. Restore cannot use this snapshot."
+    // The complete readback matched. A cleanup error after that point needs
+    // the ordinary power cycle, not firmware recovery.
+    static func verified(_ output: String) -> Bool {
+        output.split(separator: "\n").contains { $0 == "V107 programming and full 8 MiB readback succeeded." }
+    }
+
+    static let recoveryMessage = "Keep power and USB connected if possible. Save the log and private snapshot, and read the recovery guide before restarting. If the monitor starts again and still shows V107, choose Factory V107… again to finish the update. Restore cannot use this snapshot."
 
     static let warning = """
     Use only if Information says V107 and the label says ES07D03. This first-update method has been tested in simulation only.
 
     You need a second screen or your Mac’s built-in display, independent Mac power, and one directly connected monitor. The updater checks the factory firmware and saves a private 8 MiB snapshot. Restore cannot use this snapshot.
+
+    Allow about 70 minutes. Expect the unplug prompt after about 30. The app plays a sound when it needs you.
 
     Disconnect monitor DC only when prompted. Reconnecting starts the write automatically if every check passes. A power or USB interruption during writing can prevent startup. Recovery is unknown.
     """
@@ -93,6 +101,8 @@ enum FactoryStep: CaseIterable {
     mutating func consume(_ line: String) {
         switch (self, line) {
         case (.reading, "V107 cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt."): self = .disconnect
+        // The monitor's hub can reset by itself, so the engine may ask again.
+        case (.hold, "V107 cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt."): self = .disconnect
         case (.disconnect, "V107 cycle: keep monitor DC disconnected for 10 seconds."): self = .hold
         case (.hold, "V107 cycle: reconnect monitor DC now. Keep power and USB connected until finished."): self = .reconnect
         case (.reconnect, "V107 bridge detected. Keep power and USB connected."): self = .checking
@@ -100,6 +110,12 @@ enum FactoryStep: CaseIterable {
         default: break
         }
     }
+
+    // The user has to act, possibly long after the operation started.
+    var needsAttention: Bool { self == .disconnect || self == .reconnect }
+
+    // The engine accepts a cancel request only while it waits for the cycle.
+    var canCancel: Bool { self == .disconnect || self == .hold || self == .reconnect }
 
     var title: String {
         switch self {
@@ -113,12 +129,12 @@ enum FactoryStep: CaseIterable {
     }
     var message: String {
         switch self {
-        case .reading: return "Keep power and USB connected. The app checks two full reads and saves a private snapshot before asking you to restart."
-        case .disconnect: return "The snapshot is saved. Leave USB attached. Unplug only the monitor’s DC cable and wait for the next instruction. To cancel, keep DC connected until the three-minute timeout."
+        case .reading: return "Keep power and USB connected. The app checks two full reads and saves a private snapshot. This takes about 30 minutes. A sound plays when it’s time to unplug the monitor."
+        case .disconnect: return "The snapshot is saved. Leave USB attached. Unplug only the monitor’s DC cable and wait for the next instruction. The app waits up to an hour."
         case .hold: return "Leave USB attached. Wait for this screen to tell you to reconnect monitor power."
         case .reconnect: return "Reattach the monitor’s DC cable once. Installation starts automatically if the same monitor passes all checks. Keep power and USB connected."
-        case .checking: return "Keep power and USB connected. The app checks the whole chip against the saved snapshot before the first write."
-        case .writing: return "Keep power and USB connected until verification and cleanup finish. The screen may go black."
+        case .checking: return "Keep power and USB connected. The app checks the monitor against the saved snapshot for about 15 minutes before the first write."
+        case .writing: return "Keep power and USB connected until verification and cleanup finish. Allow about 25 minutes. The screen may go black."
         }
     }
 }
@@ -132,13 +148,13 @@ struct FailureNotice {
     static func fw2ReadExplanation(_ output: String) -> String? {
         for line in output.split(separator: "\n") {
             if line.hasPrefix("FW2 appears blank.") {
-                return "Both reads of the update slot (FW2) returned only 0xFF. It may be unused or unreadable."
+                return "Both reads of the update slot (FW2) returned only 0xFF. It may be unused or unreadable. If this is an ES07D03 and Information shows V107, install V108 Beta 3 with the Factory V107… option."
             }
             if line.hasPrefix("FW2 read check failed.") {
                 return "Both reads returned only 0xFF and the scaler signature check failed. Check the direct USB connection."
             }
             if line.hasPrefix("Current FW2 validation failed:") {
-                return "The update slot (FW2) contains data that failed validation. Keep the diagnostic log."
+                return "The update slot (FW2) contains data that failed validation. If a Factory V107 update was interrupted, choose Factory V107… again to finish it. Otherwise keep the diagnostic log."
             }
         }
         return nil
