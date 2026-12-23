@@ -11,7 +11,9 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    # Exercise Intel natively alongside the Apple Silicon protocol suite.
+    # The app and CLI must still contain and verify both architectures.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
