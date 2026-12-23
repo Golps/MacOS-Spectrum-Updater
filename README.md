@@ -37,7 +37,7 @@ Firmware is **not bundled**. This repository distributes the updater and origina
 
 ## Current validation status
 
-**The ES07D03 scaler route has a reported successful physical update. USB hub/PD routes and updates on the other model units have not yet been physically validated.** Their protocol implementations and failure handling have passed offline simulations; macOS access to the paired hub and the actual device update behavior still need documented hardware results.
+**A physical update has been reported for the normal ES07D03 scaler route.** The separate Factory V107 option, hub and PD updates, and other monitor models have simulation coverage only. They still need documented results on real monitors.
 
 A supported profile means the software recognizes the specified model/release/controller combination. It does not mean every unit, factory firmware, flash chip, or recovery condition is covered. Unknown installed firmware and hardware are rejected before erase. See [validation and limitations](docs/VALIDATION.md).
 
@@ -73,7 +73,7 @@ Hub **06A4** and PD **0A.89.17.02 / 0A.89.19.02** are catalogued for these profi
 ## Download and open
 
 1. Open [Releases](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest).
-2. Download the versioned **Spectrum-Updater-…-macOS.zip** asset and extract it. The 1.0.1 download predates the Factory V107 option.
+2. Download the macOS ZIP from the release assets and extract it. The 1.0.1 download predates the Factory V107 option.
 3. Move **Spectrum Updater.app** to Applications, if desired, and open it.
 4. Obtain the original firmware package appropriate to your monitor. Use the [vendor links and supported file list](docs/FIRMWARE.md).
 5. Follow the [update guide](docs/UPDATE-GUIDE.md).

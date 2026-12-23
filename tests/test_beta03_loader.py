@@ -93,25 +93,33 @@ def main():
     assert (0x232E, "r4 adds to r4", 0x724D) in entry
     assert (0x2336, "r5 adds to r5", 0x4EB8) in entry
     assert (0x233A, "call", 0x2106) in entry
+    # Select base 0x400000, then form 0x10000 + 0x400000 + 0x20.
+    assert (0x2015, "r10 high word", 0xB000) in stage1
+    assert (0x2019, "r7 high word", 0x40) in stage1
+    assert (0x201C, "store r7 via r10", 0xAE8) in stage1
+    assert (0x2020, "r7 high word", 1) in stage1
+    assert (0x2024, "r7 adds to r7", 0) in stage1
+    assert (0x2028, "r6 high word", 0x40) in stage1
+    assert (0x202B, "r7 add r7 and register", 6) in stage1
     assert (0x202D, "r4 word from r7 offset", 0x20) in stage1
     assert (0x2030, "r3 high word", 0x40) in stage1
     assert (0x2033, "r4 adds to r4", 4) in stage1
     assert (0x2042, "call", 0x54CB) in stage1
     assert (0x2048, "r3!=0", 0x2057) in stage1
+    assert (0x2057, "store r0 via r10", 0xAE8) in stage1
     assert (0x100039A, "r7 word from r25 offset", 0) in stage2
     assert (0x10003A0, "r24 word from r25 offset", 0x0C) in stage2
     assert (0x10004B7, "r27 word from r25 offset", 0x14) in stage2
-    print("Beta03 first 64 KiB, package length addition, CRC helper call and application field loads passed.")
-    # Trace only address formation around the package length and the result
-    # branch. A backward edge alone does not establish what the chip retries.
-    for pc, what, value in stage1:
-        if 0x2014 <= pc < 0x202d or 0x2045 <= pc < 0x2063:
-            print(f"Package selection evidence at {pc:#x}: {what} {value:#x}")
-    for pc, what, value in stage2:
-        if "r27" in what and ("==" in what or "!=" in what):
-            print(f"Application comparison at {pc:#x}: {what} branches to {value:#x}")
-        if value < 0x10004b7 <= pc and 0x1000000 <= value and what != "call":
-            print(f"Earlier application block referenced from {pc:#x} to {value:#x}")
+    assert (0x100059B, "r6!=r27", 0x10007C1) in stage2
+    print("Beta03 first 64 KiB, 0x410020 length plus four, CRC helper and application comparison passed.")
+    # Inspect the first block reached by a mismatch. Only report direct
+    # targets. No inference about later calls, timeouts or eventual boot.
+    base = 0x1000000 - 0x714D
+    for pc, what, value in instructions(image, 0x10007C1 - base, 0x1000810 - base, base):
+        if what in ("jump", "call") or "==" in what or "!=" in what or "flag" in what:
+            print(f"Beta03 application mismatch at {pc:#x}: {what} to {value:#x}")
+        if what == "jump":
+            break
 
 
 if __name__ == "__main__":

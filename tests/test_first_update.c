@@ -167,7 +167,7 @@ void sp_macos_close(sp_macos *native){
     CHECK(native->registry==opens);closes++;closed_ms=device.ms;
 }
 
-static void test_cli_arguments(char **args){
+static unsigned test_cli_arguments(char **args){
     char *old;
     const struct {int index;char *value;} bad[]={
         {4,"0"},{4,"+1"},{4,"-1"},{4," 1"},{5,"--confirm"},{6,"ES07DC9"},{6,"ES07E30"},{6,"ES07D02"},
@@ -179,6 +179,7 @@ static void test_cli_arguments(char **args){
     }
     CHECK(factory_cli(13,args)==2);CHECK(factory_cli(15,args)==2);
     CHECK(!probes&&!opens&&!wren_count);
+    return (unsigned)(sizeof bad/sizeof bad[0])+2;
 }
 static void run_case(char **args,const uint8_t *image,size_t n){
     sp_session s;setup(&device,&s,image,n);
@@ -230,6 +231,91 @@ static void run_case(char **args,const uint8_t *image,size_t n){
     free(device.flash);
 }
 
+/* Inject faults from the final JEDEC recheck through readback of both the
+ * length page and the first payload page. Never contact a physical device.
+ * A command accepted by the simulated chip can lose its acknowledgement. */
+enum loss_mode { HOST_ERROR, SHORT_REPLY, ACK_LOST, DISCONNECTED, MODES };
+static struct {
+    bool counting,failed,absent;
+    unsigned transfer,cut,wrens,programs,headers,last;
+    enum loss_mode mode;
+} wire;
+
+static void count_after_compare(void *ctx,const char *phase,uint32_t at,uint32_t total){
+    (void)ctx;
+    if(!strcmp(phase,"Rechecking")&&at==total)wire.counting=true;
+}
+
+static ssize_t inject(void *ctx,uint8_t type,uint8_t req,uint16_t v,uint16_t index,
+                      void *data,uint16_t n,uint32_t timeout){
+    if(!wire.counting)return control(ctx,type,req,v,index,data,n,timeout);
+    mock *m=ctx;uint8_t *b=data;
+    wire.transfer++;
+    if(wire.absent)return -1;
+    if((req==0xb2||req==0xb7)&&n>=3&&b[0]==0x92&&b[1]==0x10){
+        CHECK(b[2]!=0x01&&b[2]!=0xd8);
+        if(b[2]==0x06){
+            CHECK(!wire.failed);
+            if(wire.wrens)CHECK(wire.headers==1);
+            wire.wrens++;
+        }
+        if(b[2]==0x02){
+            CHECK(!wire.failed&&wire.programs<2);
+            if(!wire.programs)CHECK(address(b)==SP_BASE+SP_BLOCK);
+            else CHECK(address(b)==SP_BASE&&wire.headers==1);
+            wire.programs++;
+        }
+    }
+    bool drop=wire.transfer==wire.cut;
+    if(drop){
+        wire.failed=true;
+        if(wire.mode==HOST_ERROR)return -1;
+        if(wire.mode==SHORT_REPLY)return n?n-1:1;
+        if(wire.mode==DISCONNECTED){wire.absent=true;return -1;}
+        CHECK(wire.mode==ACK_LOST);
+    }
+    ssize_t result=control(ctx,type,req,v,index,data,n,timeout);
+    if(req==0xa9){
+        if(wire.programs==1&&m->read_address==SP_BASE+SP_BLOCK+SP_PAGE)wire.headers++;
+        if(wire.programs==2&&m->read_address==SP_BASE+SP_PAGE){
+            wire.last=wire.transfer;
+            if(!wire.cut)return -1; /* Bound the reference trace before page three. */
+        }
+    }
+    return drop?-1:result;
+}
+
+static void run_cut(const uint8_t *image,size_t n,unsigned cut,enum loss_mode mode){
+    sp_session s;mock m;setup(&m,&s,image,n);memcpy(m.flash,reference,SP_LIMIT);
+    s.io.control=inject;s.v107_session=true;
+    memset(&wire,0,sizeof wire);wire.cut=cut;wire.mode=mode;
+    CHECK(!sp_begin(&s)&&!sp_flash_setup(&s));
+    CHECK(sp_program_v107(&s,image,n,reference,SP_LIMIT,count_after_compare,NULL)<0);
+    if(cut)CHECK(wire.failed);
+    CHECK(!m.erases&&!m.invalid_writes&&wire.programs<=2&&wire.wrens<=2&&m.pages<=2);
+    CHECK(!memcmp(m.flash,reference,SP_BASE));
+    CHECK(!memcmp(m.flash+SP_BASE+SP_PAGE,reference+SP_BASE+SP_PAGE,SP_BLOCK-SP_PAGE));
+    uint32_t tail=SP_BASE+SP_BLOCK+SP_PAGE;
+    CHECK(!memcmp(m.flash+tail,reference+tail,SP_LIMIT-tail));
+    if(wire.programs>1)CHECK(wire.headers==1&&!memcmp(m.flash+SP_BASE+SP_BLOCK,image+SP_BLOCK,SP_PAGE));
+    wire.counting=false;
+    if(wire.absent)m.disconnected=true;
+    int closed=sp_finish(&s);
+    if(wire.absent)CHECK(closed&&s.cleanup_errors&&m.exit_gpio_calls>=2);
+    else CHECK(!closed&&m.reg4==0x70&&m.reg426==0x22&&m.gpio[0]==0xa2&&m.gpio[1]==0x30);
+    free(m.flash);
+}
+
+static unsigned transfer_faults(const uint8_t *image,size_t n){
+    sp_sha256(reference,SP_V107_SIZE,test_pin);
+    run_cut(image,n,0,HOST_ERROR);
+    CHECK(wire.last&&wire.headers==1&&wire.programs==2);
+    unsigned last=wire.last;
+    for(unsigned cut=1;cut<=last;cut++)
+        for(unsigned mode=0;mode<MODES;mode++)run_cut(image,n,cut,(enum loss_mode)mode);
+    return last*MODES;
+}
+
 int main(int argc,char **argv){
     CHECK(argc==2);
     uint8_t *image=NULL;size_t n=0;char err[256]={0},dir[]="build/first-XXXXXX";
@@ -242,7 +328,7 @@ int main(int argc,char **argv){
     char *args[]={"test","install-v107",argv[1],"--device","1","--auto-model","ES07D03",
         "--sha256",SP_BETA03_SHA256,"--snapshot",snapshot,"--label-confirm","ES07D03",
         "--acknowledge-no-restore","--extra",NULL};
-    test_cli_arguments(args);
+    unsigned invalid=test_cli_arguments(args);
     make_factory(image);strcpy(test_pin,reported_pin);
     CHECK(sp_validate_v107_pair(reference,SP_LIMIT,image,n,err,sizeof err)<0&&strstr(err,"SHA256"));
     CHECK(sp_validate_v107_pair(NULL,SP_LIMIT,image,n,err,sizeof err)<0);
@@ -253,7 +339,8 @@ int main(int argc,char **argv){
     for(fault=SUCCESS;fault<COUNT;fault++){
         fprintf(stderr,"V107 scenario %d\n",fault);run_case(args,image,n);
     }
+    unsigned failures=transfer_faults(image,n);
     CHECK(!rmdir(dir));free(reference);free(image);
-    printf("V107 first update: %d simulated sessions and 16 invalid invocations passed. Synthetic factory data, no hardware.\n",COUNT);
+    printf("V107 first update: %d simulated sessions, %u invalid invocations and %u transfer faults passed. Synthetic factory data, no hardware.\n",COUNT,invalid,failures);
     return 0;
 }

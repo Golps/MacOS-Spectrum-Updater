@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parents[1]
 info = plistlib.loads((root / "Info.plist").read_bytes())
 version = info["CFBundleShortVersionString"]
 build = info["CFBundleVersion"]
-assert (version, build) != ("1.0", "15"), "Do not reuse the published build identity"
+assert (version, build) not in {("1.0", "15"), ("1.0.1", "16")}, "Do not reuse the published build identity"
 assert f"{version} — build {build}" in (root / f"docs/releases/{version}.md").read_text()
 assert f"UPDATER {version} " in (root / "Start-here.txt").read_text()
 assert f"build {build}" in (root / "Start-here.txt").read_text()
@@ -17,4 +17,7 @@ for path in (root / ".github/workflows").glob("*.yml"):
     assert runners and "macos-14" not in runners, path
 release = (root / ".github/workflows/release.yml").read_text()
 assert f"default: v{version}\n" in release
+assert f"![Source {version}]" in (root / "README.md").read_text()
+assert f"source version {version}, build {build}" in (root / "docs/UPDATE-GUIDE.md").read_text()
+assert "Factory V107 first update has simulation coverage only" in (root / "tools/package_github_release.py").read_text()
 print(f"Release metadata checked for {version} build {build}.")

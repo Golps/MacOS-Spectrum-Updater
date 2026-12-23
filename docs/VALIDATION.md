@@ -10,6 +10,8 @@ Tests also simulate changed snapshot or receipt contents, unexpected permissions
 
 Outside the new path, tests reject a different stock D03 target and an unknown target before reaching USB. The first-update tests reject a high or ambiguous initial access register, a lost bit immediately before write enable, and unexpected changes during the planned power cycle.
 
+The transfer-level campaign covers every request from the final JEDEC check through readback of the length page and first payload page. At each request it injects a hard error, a short reply, a lost acknowledgement after the device processed the request and a persistent disconnect. It checks for no subsequent write enable or programming, no erase, confinement to the intended two pages and a cleanup attempt.
+
 The factory length is interpreted as the full package size including the CRC. The owner's actual V107 bytes are unavailable. A different layout, loader, digest, chip or inaccessible serial blocks this path. No new physical validation is claimed.
 
 ## 1.0.1 build 16
@@ -71,6 +73,8 @@ The [write-order proposal](https://github.com/Golps/MacOS-Spectrum-Updater/issue
 
 The [pinned Beta03 check on macOS](https://github.com/Golps/MacOS-Spectrum-Updater/actions/runs/51449071868/job/158985643380) verified the first 64 KiB SHA256 as `5386154b866963e0f354c37605709d186f5c7eae9432401b1ac63eb80f43885b`. Our [partial AEON R2 decoder](../tests/test_beta03_loader.py) found a word load at `0x202D` with displacement `0x20`, the addition of four at `0x2033`, a call to `0x54CB` at `0x2042` and the conditional branch at `0x2048`. Stage two loads header fields with displacements `0`, `0x0C` and `0x14`. These are observations of the stock package. No factory image was supplied or distributed.
 
+A [second macOS run](https://github.com/Golps/MacOS-Spectrum-Updater/actions/runs/51451127539/job/158992567769) confirmed formation of `0x400000 + 0x10000 + 0x20`, the initial FW2 base store and a zero-base store on the nonzero helper branch. The application comparison at `0x100059B` branches to `0x10007C1` on mismatch. None of the 1,344,629 ordered payload cuts after the length-page write gave a passing CRC for an incomplete Beta03 image. This model excludes arbitrary torn bits and DMA behavior.
+
 If the loader adds four to the word at `0x410020` with 32-bit wraparound, `0xFFFFFFFF` requests three bytes from `0x400000`. With the reported CRC, three erased bytes yield `0x48647D00` and three zero bytes yield zero. Run `python3 tests/test_fw2_selection.py` for synthetic checks. Add `--beta03` after preparing the pinned fixtures to check the complete package, application CRC, and the zeroed first block with the original length page in place. The test prints a SHA256 of the first 64 KiB for comparison without sharing firmware.
 
 The arithmetic test also checks every ordered target-byte prefix after the length page is complete, using the same initially erased slot. It compares the fast scan with full recomputation on small inputs. With 33, 34 or 35 bytes of the length page committed, the modeled request runs outside FW2. These cases remain unresolved. Real chips can program bits out of order, so passing this test cannot establish power-loss safety.
@@ -79,7 +83,7 @@ A torn length of `0xFFFFFFFC` would wrap to zero. The arithmetic cannot tell us 
 
 The normal write path erases the first block while the prior length is still present. Erasing the second block can then interrupt the length field itself. The source build keeps this ordering and adds a signature recheck only after matching all-`0xFF` reads. It never uses the result to authorize a write. The CLI and protocol tests cover failed probes, inconsistent reads, partial data, a blocked enable register and cleanup. The flash simulator completes erase in one step. It cannot validate a power cut inside an operation.
 
-Before a public release with first-update support, establish the exact factory loader, flash geometry, model and recovery path independently. Test interrupted erase, partial pages, disconnects, readback, restart and later-stage failure on a recoverable lab unit. Measure setup timing and cleanup separately. A single successful update cannot establish fallback behavior on other revisions or models.
+For release review, check the factory fingerprint, chip ID, usable serial, access timing and cleanup on a recoverable ES07D03. Under uninterrupted power and USB, verify the resulting version, picture, hub and a clean restart. Treat recovery after power loss as unknown. Any future recovery claim would need separate evidence covering incomplete programming, DMA failures and later boot stages.
 
 ## Outstanding work
 

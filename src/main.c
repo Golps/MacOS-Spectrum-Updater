@@ -68,7 +68,7 @@ int main(int argc,char **argv){
     }
     if(!(inspect||inspect_backup||backup||verify||flash||restore||first)){usage();return 2;}char err[256]={0};uint8_t *image=NULL;size_t n=0;sp_image info={0};
     if(!backup){if(sp_load(file,&image,&n,SP_LIMIT-SP_BASE,err,sizeof err)||((restore||inspect_backup)?sp_validate_backup(image,n,&info,err,sizeof err):sp_validate_image(image,n,&info,err,sizeof err))){fprintf(stderr,"%s\n",err);free(image);return 1;}
-        printf("Image: %s\nBytes: %zu\nSHA256: %s\nStock release: %s\nValidated: outer/application CRC32, staged main-build CRC16 and %u component CRC16 values\nFlash interval: 0x%06X–0x%06X; erase span %zu bytes\n",file,n,info.sha256,info.stock?info.stock:"experimental/unrecognized",info.components,SP_BASE,SP_BASE+(unsigned)n,(n+SP_BLOCK-1)/SP_BLOCK*SP_BLOCK);fflush(stdout);}
+        printf("Image: %s\nBytes: %zu\nSHA256: %s\nStock release: %s\nValidated: outer/application CRC32, staged main-build CRC16 and %u component CRC16 values\nFlash interval: 0x%06X–0x%06X; %s %zu bytes\n",file,n,info.sha256,info.stock?info.stock:"experimental/unrecognized",info.components,SP_BASE,SP_BASE+(unsigned)n,first?"no erase, full-chip verification":"erase span",first?(size_t)SP_LIMIT:(n+SP_BLOCK-1)/SP_BLOCK*SP_BLOCK);fflush(stdout);}
     if(inspect||inspect_backup){free(image);return 0;}
     const char *device=option(argc,argv,"--device"),*manual_model=option(argc,argv,"--confirm"),*auto_model=option(argc,argv,"--auto-model"),*label_confirm=option(argc,argv,"--label-confirm"),*expected=option(argc,argv,"--sha256"),*out=option(argc,argv,"--backup");
     const char *model=auto_model?auto_model:manual_model;
