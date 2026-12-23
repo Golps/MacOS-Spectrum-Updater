@@ -2,14 +2,14 @@
 
 [← README](../README.md) · [Compatibility](COMPATIBILITY.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
-This guide covers the **stock updater**, source version 1.0.2, build 17. It does not describe installing custom firmware. The ES07D03 scaler route has a reported successful hardware update; hub/PD and the other model units still need physical validation.
+This guide covers the **stock updater**, source version 1.0.2, build 17. It does not describe installing custom firmware. A normal ES07D03 scaler update has been reported on hardware. The separate Factory V107 option, hub and PD updates, and other monitor models still need physical validation.
 
 ## Before you begin
 
 - A Mac running **macOS 13 or later**, Apple Silicon or Intel.
 - A model listed in [Compatibility](COMPATIBILITY.md). Read the model on the physical monitor label; the USB product name is not its model.
 - A known original vendor firmware package. A file with a familiar filename is not enough: the app accepts its exact bytes/hash.
-- Stable monitor power and Mac power. For hub/PD, power the Mac independently of the monitor's PD port.
+- Stable monitor power and Mac power. For Factory V107, hub or PD updates, power the Mac independently of the monitor's PD port.
 - A direct USB upstream **data** connection. A video-only HDMI/DisplayPort cable cannot carry the updater's USB commands.
 - Time to leave the operation uninterrupted and complete the power-cycle instructions.
 
@@ -56,9 +56,9 @@ USB discovery reads the macOS registry. It does not enter ISP mode or read/modif
 
 ![Ready to install screen](assets/03-ready-dark.png)
 
-Click **Install** for the selected component and read the confirmation. For scaler firmware, the app first asks you to type the model from the monitor’s physical label. This is intentionally independent of the model selected in the app: some stock scaler images are shared by multiple physical models, so installed firmware alone cannot always identify the label uniquely. The following dialog shows the model, component, version and available physical test evidence. Check these before choosing **Back Up and Install**.
+Click **Install** for the selected component and read the confirmation. For scaler firmware, the app first asks you to type the model from the monitor’s physical label. This is intentionally independent of the model selected in the app: some stock scaler images are shared by multiple physical models, so installed firmware alone cannot always identify the label uniquely. The following dialog shows the model, component, version and available physical test evidence. For a normal update, check these before choosing **Back Up and Install**. For an ES07D03 showing V107, read the [separate first-update requirements](#factory-v107-first-update) before confirming either option.
 
-After confirmation, the engine:
+A normal installation follows these steps.
 
 1. Acquires the shared operation lock and holds a macOS idle-sleep assertion.
 2. Checks the selected model against recognized installed scaler firmware. When the installed image is shared across model profiles and the target narrows compatibility, the engine also requires the matching physical-label confirmation before erase.
@@ -78,7 +78,7 @@ This is a **separate, simulation-tested route**. Only consider it if the physica
 2. After typing the physical label, choose **Factory V107…**. Review the warning. **Cancel** is the default. **Check V107 and Install** authorizes the update to start after the planned restart if every check passes.
 3. Keep power connected while two full reads are compared. The app checks the exact factory image, loader, empty slot and chip. It saves a private 8 MiB snapshot and receipt in **Show Backups in Finder → Factory**. This is evidence for diagnosis. Restore cannot return the monitor to V107.
 4. **Only when the app says “Unplug monitor DC power”**, remove that DC cable. Keep USB attached. Wait until the prompt changes to **Reconnect monitor DC now**. The app waits for at least ten seconds of absence. To cancel before unplugging, leave the monitor connected until the three-minute timeout.
-5. Reconnect DC once. Do not unplug anything again during the operation. The app checks the returning connection, requests access and rechecks the full chip against the saved snapshot. If the checks pass, it writes the length page first, checks every programmed page and verifies all 8 MiB.
+5. Reconnect DC once. Do not unplug anything again until verification and cleanup finish. The app checks the returning connection, requests access and rechecks the full chip against the saved snapshot. If the checks pass, it writes the length page first, checks every programmed page and verifies all 8 MiB.
 6. If the app confirms successful verification and cleanup, follow the final power-cycle instructions. Confirm the Information screen, picture and USB hub. If anything fails, keep the log and private snapshot and read [Recovery](RECOVERY.md). Never upload a snapshot to an issue. If a write may be incomplete, keep power and USB connected if possible and seek recovery guidance before restarting.
 
 The owner who reported success used a separate tool. We have not verified a successful first update on physical hardware with this app. See [Validation](VALIDATION.md).

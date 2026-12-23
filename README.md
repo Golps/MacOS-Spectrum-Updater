@@ -53,7 +53,7 @@ A monitor can work from its factory firmware (FW1) while the update slot (FW2) a
 
 **The normal installer and Restore stop on blank FW2.** Keep the log. Changing the model or timing a normal install at power-on cannot prove compatibility.
 
-**Source build 1.0.2 adds a separate Factory V107… option.** It is limited to the ES07D03 label, a matching factory image and loader, an unused slot, an 8 MiB C22017 chip, a single identifiable USB connection, and the original V108 Beta 3 package. The app checks a private snapshot, guides one planned power cycle, then writes without erasing. It checks the length page immediately and verifies the whole chip. Restore cannot use this snapshot.
+**Source build 1.0.2 adds a separate Factory V107… option.** It is limited to the ES07D03 label, a matching factory image and loader, an unused slot, an 8 MiB C22017 chip, a single identifiable USB connection, and the original V108 Beta 3 package. The app saves a private snapshot and prompts for a planned power cycle before writing. It skips erases, writes and checks the length page first, then verifies the whole chip. Restart again only when the app confirms success and prompts you. Restore cannot use the snapshot.
 
 **Tested in simulation only.** The owner used a different tool. We have no physical validation of this route in Spectrum Updater. [Read the requirements and prompts](docs/UPDATE-GUIDE.md#factory-v107-first-update) and [what can stop the update](docs/TROUBLESHOOTING.md#fw2-appears-blank).
 
@@ -80,7 +80,7 @@ Hub **06A4** and PD **0A.89.17.02 / 0A.89.19.02** are catalogued for these profi
 
 The published binary is **ad-hoc signed, not Apple-notarized**. macOS may ask you to approve it in System Settings → Privacy & Security → Open Anyway after an initial launch attempt. There is no need to disable system security globally. Alternatively, [build the app from source](docs/BUILDING.md).
 
-## The four-step workflow
+## The standard four-step workflow
 
 | Step | What you do | What the app does |
 | --- | --- | --- |
@@ -148,7 +148,7 @@ Start with [the firmware research guide](docs/FIRMWARE-RESEARCH.md), open a [res
 
 ## Research references and acknowledgements
 
-- Thanks to [@ad-walker](https://github.com/ad-walker) for the [V107 hardware observations](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) and [loader analysis and proposed write order](https://github.com/Golps/MacOS-Spectrum-Updater/issues/4). These informed the FW2 diagnostics and [offline checks](docs/VALIDATION.md#blank-fw2-and-interrupted-updates). The write order is unchanged.
+- Thanks to [@ad-walker](https://github.com/ad-walker) for the [V107 hardware observations](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) and [loader analysis and proposed write order](https://github.com/Golps/MacOS-Spectrum-Updater/issues/4). The Factory V107 option uses that sequence. It skips erases and verifies the length page before writing any other page. The [offline checks](docs/VALIDATION.md#blank-fw2-and-interrupted-updates) cover that sequence. Normal installs and restores keep their existing write order.
 - [niklas389/dough-monitor-tools](https://github.com/niklas389/dough-monitor-tools): MStar ISP, flash/image analysis, and Spectrum-specific observations.
 - [fwupd VIA plugin](https://github.com/fwupd/fwupd/tree/main/plugins/vli): VIA USB control protocol, VL822 headers, and VL103 shared-SPI layout references.
 - [innoextract](https://github.com/dscharrer/innoextract): Inno installer stream-format references.

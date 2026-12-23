@@ -54,7 +54,7 @@ enum UpdateReview {
         if component != .scaler {
             evidence = "Tested in simulation only. Use direct USB-B with HDMI or DisplayPort, disconnect USB accessories and power the Mac independently."
         } else if model == "ES07D03" {
-            evidence = "A scaler update has been reported on one ES07D03. Other units may differ."
+            evidence = "A standard scaler update has been reported on one ES07D03. Other units may differ."
         } else {
             evidence = "Tested offline. A physical scaler update on this model has yet to be confirmed."
         }

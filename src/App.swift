@@ -361,7 +361,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.messageText = "Install \(entry.displayVersion)?"
         let eligible = connections.count == 1 && uniqueSelectedSerial
         let first = eligible
-            ? "For the first update from factory V107, choose Factory V107… for a separate review."
+            ? "Choose Factory V107… only if Information shows V107. Tested in simulation only. This option saves a diagnostic snapshot that Restore cannot use."
             : "The Factory V107 option needs one connected monitor with a usable USB serial number."
         alert.informativeText = message + "\n\n" + first
         alert.addButton(withTitle: "Back Up and Install")

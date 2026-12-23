@@ -43,13 +43,21 @@ maintenance to end before following any restart instructions.
 First update from factory V107 (simulation only)
 Only for a physical ES07D03 showing V107, using the original V108 Beta 3.
 Choose Factory V107... at review only if you understand the risk. Use a
-separately powered Mac and a second screen. One direct connection, a usable
-serial, an exact factory image, blank FW2 and an 8 MiB C22017 chip are required.
+separately powered Mac with a built-in or second screen. You need one direct
+connection, a usable serial, the exact factory image, a fully blank FW2 slot
+and an 8 MiB C22017 chip.
 The 8 MiB snapshot is private evidence. Restore cannot use it.
 Unplug the monitor's DC cable ONLY at the dedicated prompt. Leave USB connected.
 Wait for Reconnect monitor DC now. Reconnect once. Writing starts automatically
 if all checks pass. Never unplug either cable during writing or verification.
-Unknown recovery after interruption can mean the monitor does not start.
+Restart again only after the app confirms success and asks you to do so.
+If writing stops early, keep power and USB connected if possible and seek
+recovery guidance before restarting. The monitor may be unable to start.
+
+Thanks to ad-walker for the V107 report and proposed sequence. This option
+skips erases and writes and verifies the length page first. See issues 3 and 4.
+https://github.com/Golps/MacOS-Spectrum-Updater/issues/3
+https://github.com/Golps/MacOS-Spectrum-Updater/issues/4
 
 Use Show Backups in Finder to view the local backup folder.
 To revert, choose the compatible original vendor firmware file for that component.
@@ -59,7 +67,7 @@ not automatically restore an entire USB chip or identify a unit by its USB port.
 Many monitors use a placeholder serial, so device-specific backup restore is then
 unavailable. Existing backups are preserved outside this release folder.
 
-The scaler route incorporates the earlier ES07D03 chip/sequence fixes tested on
+The normal scaler route incorporates earlier ES07D03 fixes tested on
 one monitor. Hub/PD routes passed offline simulation; physical macOS USB hub
 access and updates on other units have not yet been tested. This is not a claim
 of hardware certification or a fix for blackouts/wake behavior: firmware is stock.
