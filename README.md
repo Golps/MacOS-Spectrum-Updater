@@ -10,7 +10,7 @@
 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-222222?logo=apple)
 ![Apple Silicon and Intel](https://img.shields.io/badge/architecture-Apple_Silicon_%26_Intel-007AFF)
-![Version 1.0.1](https://img.shields.io/badge/version-1.0.1-007AFF)
+![Source 1.0.2](https://img.shields.io/badge/source-1.0.2-007AFF)
 ![MIT license](https://img.shields.io/badge/license-MIT-28A745)
 
 </div>
@@ -47,11 +47,15 @@ This app installs unchanged vendor firmware. It does not claim to resolve blacko
 
 **Start only if the monitor and Mac can stay powered throughout the update.** Follow the app’s instructions for any planned restart. A loss of power or USB during a write can leave the monitor unable to start. We don’t know whether a particular unit will fall back to its factory firmware. A backup cannot guarantee recovery. [If an update is interrupted](docs/RECOVERY.md#if-power-or-usb-is-lost)
 
-### A first update can stop before backup
+### First update from factory V107 on an ES07D03
 
 A monitor can work from its factory firmware (FW1) while the update slot (FW2) appears empty. [@ad-walker](https://github.com/ad-walker) [reported this on one ES07D03 running V107](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3). An unreadable slot can look the same.
 
-**If FW2 appears blank, stop and keep the diagnostic log.** The updater cannot verify the installed profile or save a restorable scaler backup in this state. It blocks installation and restore before erase. Changing the selected model or trying to time the update at power-on won’t establish compatibility. [How to interpret the result](docs/TROUBLESHOOTING.md#fw2-appears-blank)
+**The normal installer and Restore stop on blank FW2.** Keep the log. Changing the model or timing a normal install at power-on cannot prove compatibility.
+
+**Source build 1.0.2 adds a separate Factory V107… option.** It is limited to the ES07D03 label, a matching factory image and loader, an unused slot, an 8 MiB C22017 chip, a single identifiable USB connection, and the original V108 Beta 3 package. The app checks a private snapshot, guides one planned power cycle, then writes without erasing. It checks the length page immediately and verifies the whole chip. Restore cannot use this snapshot.
+
+**Tested in simulation only.** The owner used a different tool. We have no physical validation of this route in Spectrum Updater. [Read the requirements and prompts](docs/UPDATE-GUIDE.md#factory-v107-first-update) and [what can stop the update](docs/TROUBLESHOOTING.md#fw2-appears-blank).
 
 ## Supported IPS model profiles
 
@@ -69,7 +73,7 @@ Hub **06A4** and PD **0A.89.17.02 / 0A.89.19.02** are catalogued for these profi
 ## Download and open
 
 1. Open [Releases](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest).
-2. Download **Spectrum-Updater-1.0.1-macOS.zip** and extract it.
+2. Download the versioned **Spectrum-Updater-…-macOS.zip** asset and extract it. The 1.0.1 download predates the Factory V107 option.
 3. Move **Spectrum Updater.app** to Applications, if desired, and open it.
 4. Obtain the original firmware package appropriate to your monitor. Use the [vendor links and supported file list](docs/FIRMWARE.md).
 5. Follow the [update guide](docs/UPDATE-GUIDE.md).

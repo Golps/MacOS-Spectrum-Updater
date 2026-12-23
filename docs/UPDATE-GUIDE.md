@@ -2,7 +2,7 @@
 
 [← README](../README.md) · [Compatibility](COMPATIBILITY.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
-This guide covers the **stock updater**, version 1.0.1, build 16. It does not describe installing custom firmware. The ES07D03 scaler route has a reported successful hardware update; hub/PD and the other model units still need physical validation.
+This guide covers the **stock updater**, source version 1.0.2, build 17. It does not describe installing custom firmware. The ES07D03 scaler route has a reported successful hardware update; hub/PD and the other model units still need physical validation.
 
 ## Before you begin
 
@@ -19,7 +19,7 @@ For hub/PD, prefer USB-B for data and HDMI/DisplayPort for video, and disconnect
 
 ## 1. Download and open the app
 
-Download [Spectrum-Updater-1.0.1-macOS.zip](https://github.com/Golps/MacOS-Spectrum-Updater/releases/download/v1.0.1/Spectrum-Updater-1.0.1-macOS.zip), extract it and open **Spectrum Updater.app**. You can also [build from source](BUILDING.md).
+Use the versioned macOS ZIP on [Releases](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest), extract it and open **Spectrum Updater.app**. Version 1.0.1 does not include the Factory V107 option. For a newer source build see [Building](BUILDING.md).
 
 The binary is ad-hoc signed and is not notarized by Apple. If macOS prevents opening it, first try to open it normally, then check System Settings → Privacy & Security for **Open Anyway**. The exact prompt depends on the macOS version and quarantine state. Building from source is another option.
 
@@ -69,6 +69,19 @@ After confirmation, the engine:
 7. Ends the hardware session and tells you what to do next.
 
 An unknown image, incompatible profile, unsupported chip/layout, protected SPI status, failed transfer, or failed backup check stops the operation. Rejected pre-write checks do not justify bypassing the model or geometry restrictions.
+
+### Factory V107 first update
+
+This is a **separate, simulation-tested route**. Only consider it if the physical label says **ES07D03**, Information shows **V107**, and you have the original **V108 Beta 3 (1169-E771)**. Normal installation and Restore will stop on a blank update slot. Do not use this option to repair a failed update or bypass another check.
+
+1. Use a separately powered Mac with an internal display or a second screen. Connect only one Spectrum, directly. Leave the data cable in place. A usable serial and the paired USB bridge are required.
+2. After typing the physical label, choose **Factory V107…**. Review the warning. **Cancel** is the default. **Check V107 and Install** authorizes the update to start after the planned restart if every check passes.
+3. Keep power connected while two full reads are compared. The app checks the exact factory image, loader, empty slot and chip. It saves a private 8 MiB snapshot and receipt in **Show Backups in Finder → Factory**. This is evidence for diagnosis. Restore cannot return the monitor to V107.
+4. **Only when the app says “Unplug monitor DC power”**, remove that DC cable. Keep USB attached. Wait until the prompt changes to **Reconnect monitor DC now**. The app waits for at least ten seconds of absence. To cancel before unplugging, leave the monitor connected until the three-minute timeout.
+5. Reconnect DC once. Do not unplug anything again during the operation. The app checks the returning connection, requests access and rechecks the full chip against the saved snapshot. If the checks pass, it writes the length page first, checks every programmed page and verifies all 8 MiB.
+6. Once maintenance ends, follow the final power-cycle instructions. Confirm the Information screen, picture and USB hub. If anything fails, keep the log and private snapshot and read [Recovery](RECOVERY.md). Never upload a snapshot to an issue.
+
+The owner who reported success used a separate tool. We have not verified a successful first update on physical hardware with this app. See [Validation](VALIDATION.md).
 
 ## 5. Read progress and diagnostics
 

@@ -63,6 +63,56 @@ enum UpdateReview {
     }
 }
 
+// Only an explicit first installation can advance these prompts. The normal
+// installer never reacts to a line asking to disconnect power.
+enum FactoryStep: CaseIterable {
+    case reading, disconnect, hold, reconnect, checking, writing
+
+    static func offered(model: String, release: FirmwareRelease) -> Bool {
+        model == "ES07D03" && release == FirmwareCatalog.beta03
+    }
+
+    static let warning = """
+    Use only if Information says V107 and the label says ES07D03. This first-update method has been tested in simulation only.
+
+    You need a second screen or your Mac’s built-in display, independent Mac power, and one directly connected monitor. The updater checks the factory firmware and saves a private 8 MiB snapshot. Restore cannot use this snapshot.
+
+    Disconnect monitor DC only when prompted. Reconnecting starts the write automatically if every check passes. A power or USB interruption during writing can prevent startup. Recovery is unknown.
+    """
+
+    mutating func consume(_ line: String) {
+        switch (self, line) {
+        case (.reading, "V107 cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt."): self = .disconnect
+        case (.disconnect, "V107 cycle: keep monitor DC disconnected for 10 seconds."): self = .hold
+        case (.hold, "V107 cycle: reconnect monitor DC now. Keep power and USB connected until finished."): self = .reconnect
+        case (.reconnect, "V107 bridge detected. Keep power and USB connected."): self = .checking
+        case (.checking, _) where line.hasPrefix("Programming "): self = .writing
+        default: break
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .reading: return "Checking factory V107"
+        case .disconnect: return "Unplug monitor DC power"
+        case .hold: return "Leave monitor DC unplugged"
+        case .reconnect: return "Reconnect monitor DC now"
+        case .checking: return "Checking the monitor again"
+        case .writing: return "Installing V108 Beta 3"
+        }
+    }
+    var message: String {
+        switch self {
+        case .reading: return "Keep power and USB connected. The app checks two full reads and saves a private snapshot before asking you to restart."
+        case .disconnect: return "The snapshot is saved. Leave USB attached. Unplug only the monitor’s DC cable and wait for the next instruction. To cancel, keep DC connected until the three-minute timeout."
+        case .hold: return "Leave USB attached. Wait for this screen to tell you to reconnect monitor power."
+        case .reconnect: return "Reattach the monitor’s DC cable once. Installation starts automatically if the same monitor passes all checks. Keep power and USB connected."
+        case .checking: return "Keep power and USB connected. The app checks the whole chip against the saved snapshot before the first write."
+        case .writing: return "Keep power and USB connected until verification and cleanup finish. The screen may go black."
+        }
+    }
+}
+
 // The CLI reports progress after individual operations. A missing progress
 // line alone cannot prove that the first erase never started.
 struct FailureNotice {
@@ -95,6 +145,19 @@ struct FailureNotice {
         let lines = output.components(separatedBy: "\n")
         func reported(_ prefix: String) -> Bool { lines.contains { $0.hasPrefix(prefix) } }
         let cleanupFailed = output.contains("cleanup errors:") || output.contains("cleanup failed")
+        if reported("V107 stopped before programming.") {
+            let detail = cleanupFailed ? "No flash write started. Session cleanup failed. Keep the log." : "No flash write started. Check Diagnostics before trying again."
+            return Self(title: "Stopped before writing", advice: detail)
+        }
+        if reported("V107 preflight:") {
+            if cleanupFailed && reported("V107 programming and full 8 MiB readback succeeded.") {
+                return Self(title: "Session cleanup failed", advice: "Readback matched. Keep the private snapshot and log. Check the monitor after restart.")
+            }
+            if reported("Verifying ") || output.contains("failed readback") || output.contains("verification failed") {
+                return Self(title: "Verification failed", advice: "Keep the private snapshot and log. Restore cannot use this snapshot. Do not retry automatically.")
+            }
+            return Self(title: "First update interrupted", advice: "The firmware may be incomplete. Keep the private snapshot and log. Review recovery guidance before retrying.")
+        }
         if cleanupFailed && (reported("Programming and full erase-span readback succeeded.") ||
             reported("USB programming and complete shared-SPI readback succeeded.") ||
             reported("Requested firmware is already installed.")) {

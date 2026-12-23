@@ -2,6 +2,12 @@
 
 [← README](../README.md)
 
+## 1.0.2 build 17
+
+The new [memory-only first-update tests](../tests/test_first_update.c) run the CLI and scaler engine against a simulated registry and flash. They reject a synthetic factory image with the production pin, then substitute its digest in the test translation unit only. The macOS suite requires an original, hash-pinned Beta03 target. It checks authorization, dual reads, snapshot and receipt persistence, reconnect identity and timing, register changes, no erase, first-page order, failed transfers, complete readback and cleanup.
+
+The factory length is interpreted as the full package size including the CRC. The owner's actual V107 bytes are unavailable. A different layout, loader, digest, chip or inaccessible serial blocks this path. No new physical validation is claimed.
+
 ## 1.0.1 build 16
 
 The [offline suite](https://github.com/Golps/MacOS-Spectrum-Updater/actions/runs/48906630461) and [macOS build and UI checks](https://github.com/Golps/MacOS-Spectrum-Updater/actions/runs/48906630458) passed for the application source used in this build. The tests include 776 guided UI checks across two window widths in light and dark modes, installation and restore confirmation text, failure handling, comparison identity, 29 scaler CLI scenarios and 17 USB CLI scenarios. The [gallery](SCREENSHOTS.md) shows simulated data. These checks do not establish physical monitor compatibility.
@@ -55,17 +61,17 @@ A prior D03 update does not establish coverage for every revision or original fa
 
 ## Blank FW2 and interrupted updates
 
-On December 22, 2026, [@ad-walker reported](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) a working ES07D03 on factory V107 with an all-`0xFF` FW2 read. A different tool completed the update. The owner reported a picture at 120 Hz and a missing USB hub at the last check. The hardware revision and JEDEC ID are unknown. The prevalence of empty slots is unknown. This app has no verified first-update path for that state.
+On December 22, 2026, [@ad-walker reported](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) a working ES07D03 on factory V107 with an all-`0xFF` FW2 read. A different tool completed the update. The owner reported a picture at 120 Hz and a missing USB hub at the last check. The hardware revision and JEDEC ID are unknown. The prevalence of empty slots is unknown. The separate first-update path remains unverified on hardware.
 
 The [write-order proposal](https://github.com/Golps/MacOS-Spectrum-Updater/issues/4) motivated [a separate arithmetic test](../tests/test_fw2_selection.py). The [Beta03 firmware map](https://github.com/niklas389/dough_es07d03_firmware/blob/a809b6c63982c8419deeb0a2c2afc6dc1f65b622/docs/firmware-map.md#L52-L62) and [flash reference](https://github.com/niklas389/dough_es07d03_firmware/blob/a809b6c63982c8419deeb0a2c2afc6dc1f65b622/docs/flash-reference.md#L115-L132) describe a package CRC followed by a separate application CRC. A [December 18 analysis](https://github.com/niklas389/dough_es07d03_firmware/blob/75b2a20be87cccb6cc5ec57431bfe3a549706c52/docs/firmware-map.md#L79-L96) places both loader stages in factory flash. Comparison with the exact FW1 loader matters even when the target package is known.
 
 If the loader adds four to the word at `0x410020` with 32-bit wraparound, `0xFFFFFFFF` requests three bytes from `0x400000`. With the reported CRC, three erased bytes yield `0x48647D00` and three zero bytes yield zero. Run `python3 tests/test_fw2_selection.py` for synthetic checks. Add `--beta03` after preparing the pinned fixtures to check the complete package, application CRC, and the zeroed first block with the original length page in place. The test prints a SHA256 of the first 64 KiB for comparison without sharing firmware.
 
-A torn length of `0xFFFFFFFC` would wrap to zero. The arithmetic cannot tell us whether the chip enters a zeroed state during erase, how the DMA engine handles zero or oversized requests, or what happens if the later CRC fails. Skipping an unnecessary erase and checking the length page immediately could reduce exposure to one scenario. A power cut can still interrupt that page before readback. A completed length page can also describe an incomplete image. Any future change must keep the full blank check meaningful, avoid erasing or programming the same page again, preserve the prior tail and verify the entire affected span.
+A torn length of `0xFFFFFFFC` would wrap to zero. The arithmetic cannot tell us whether the chip enters a zeroed state during erase, how the DMA engine handles zero or oversized requests, or what happens if the later CRC fails. Skipping an unnecessary erase and checking the length page immediately could reduce exposure to one scenario. A power cut can still interrupt that page before readback. A completed length page can also describe an incomplete image. The separate first update skips erase, checks each page, avoids duplicate programming and verifies all 8 MiB.
 
-The existing write path erases the first block while the prior length is still present. Erasing the second block can then interrupt the length field itself. The source build keeps this ordering and adds a signature recheck only after matching all-`0xFF` reads. It never uses the result to authorize a write. The CLI and protocol tests cover failed probes, inconsistent reads, partial data, a blocked enable register and cleanup. The flash simulator completes erase in one step. It cannot validate a power cut inside an operation.
+The normal write path erases the first block while the prior length is still present. Erasing the second block can then interrupt the length field itself. The source build keeps this ordering and adds a signature recheck only after matching all-`0xFF` reads. It never uses the result to authorize a write. The CLI and protocol tests cover failed probes, inconsistent reads, partial data, a blocked enable register and cleanup. The flash simulator completes erase in one step. It cannot validate a power cut inside an operation.
 
-Before reconsidering first updates, establish the exact factory loader, flash geometry, model and recovery path independently. Test interrupted erase, partial pages, disconnects, readback, restart and later-stage failure on a recoverable lab unit. Measure setup timing and cleanup separately. A single successful update cannot establish fallback behavior on other revisions or models.
+Before a public release with first-update support, establish the exact factory loader, flash geometry, model and recovery path independently. Test interrupted erase, partial pages, disconnects, readback, restart and later-stage failure on a recoverable lab unit. Measure setup timing and cleanup separately. A single successful update cannot establish fallback behavior on other revisions or models.
 
 ## Outstanding work
 

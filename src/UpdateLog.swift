@@ -21,6 +21,7 @@ struct UpdateLogFormatter {
         switch command {
         case "inspect", "inspect-usb": title = "Checking the selected firmware"
         case "devices": title = "Checking the USB connection"
+        case "install-v107": title = "Checking factory V107 for a first installation"
         case "flash", "flash-usb": title = "Starting backup and installation"
         case "verify", "verify-usb": title = "Comparing the installed firmware"
         case "restore": title = "Starting backup and restoration"
@@ -53,7 +54,7 @@ struct UpdateLogFormatter {
         if line.hasPrefix("Validated:") { return .init(text: "Firmware integrity checks passed", tone: .success) }
         if line.hasPrefix("Model profile verified:") { return .init(text: "Installed firmware matches the selected model profile", tone: .success) }
         if line.hasPrefix("ISP session ended.") { return .init(text: "Maintenance ended — follow the power-cycle instructions", tone: .information) }
-        for (prefix, title) in [("Reading", "Reading firmware"), ("Erasing", "Preparing flash"), ("Checking erase", "Checking erased flash"), ("Programming", "Writing firmware"), ("Verifying", "Verifying written firmware")] {
+        for (prefix, title) in [("Reading", "Reading firmware"), ("Rechecking", "Checking the reconnected monitor"), ("Erasing", "Preparing flash"), ("Checking erase", "Checking erased flash"), ("Programming", "Writing firmware"), ("Verifying", "Verifying written firmware")] {
             if line.hasPrefix(prefix + " "), let count = line.split(separator: " ").last {
                 let values = count.split(separator: "/").compactMap { Double($0) }
                 if values.count == 2, values[1] > 0 {
@@ -62,7 +63,7 @@ struct UpdateLogFormatter {
             }
         }
         let text = safe(line), lower = text.lowercased()
-        if ["failed", "failure", "error", "mismatch", "differs", "invalid", "unsupported", "not supported", "no supported", "could not", "cannot ", "stopped", "timeout", "short transfer", "not a known", "not the supported", "no directly paired", "not in the selected", "not recognized", "unrecognized", "nothing erased", "nothing sent", "already exists", "out of memory", "rejected"].contains(where: lower.contains) {
+        if ["failed", "failure", "error", "mismatch", "differs", "invalid", "unsupported", "not supported", "no supported", "could not", "cannot ", "stopped", "timeout", "short transfer", "not a known", "not the supported", "no directly paired", "not in the selected", "not recognized", "unrecognized", "nothing erased", "nothing sent", "nothing programmed", "did not match", "already exists", "out of memory", "rejected"].contains(where: lower.contains) {
             return .init(text: text, tone: .error)
         }
         if ["succeeded", "passed", "verified", "already installed"].contains(where: lower.contains) { return .init(text: text, tone: .success) }

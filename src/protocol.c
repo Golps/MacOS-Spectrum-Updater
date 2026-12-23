@@ -51,7 +51,7 @@ static int identify(sp_session *s){const uint8_t a[]={0x92,0x10,0x9f},b[]={0x92,
 }
 static int wait_ready(sp_session *s,uint32_t limit,uint32_t delay){
     uint64_t start=s->io.clock_ms(s->io.context);unsigned count=0;
-    do{uint8_t v;if(status(s,&v))return -1;if(v==0xff)return fail(s,"SPI status 0xFF: flash did not respond.");if(!(v&3))return 0;s->io.sleep_ms(s->io.context,delay);if(++count>limit/delay+2)break;}while(s->io.clock_ms(s->io.context)-start<limit);
+    do{uint8_t v;if(status(s,&v))return -1;if(v==0xff)return fail(s,"SPI status 0xFF: flash did not respond.");if(s->strict_status&&(v&0xfc))return fail(s,"Flash status/protection changed. Operation stopped.");if(!(v&3))return 0;s->io.sleep_ms(s->io.context,delay);if(++count>limit/delay+2)break;}while(s->io.clock_ms(s->io.context)-start<limit);
     return fail(s,"SPI busy/write-enable state did not clear before timeout.");
 }
 static int settle_for_cleanup(sp_session *s){
@@ -59,7 +59,7 @@ static int settle_for_cleanup(sp_session *s){
     do{uint8_t v;if(status(s,&v))return -1;if(v==0xff)return fail(s,"SPI did not respond during cleanup.");if(!(v&1)){const uint8_t disable[]={0x92,0x10,0x04};if(finish_spi(s,send(s,disable,sizeof disable)))return -1;if(status(s,&v))return -1;return (v&3)?fail(s,"SPI write latch remained set during cleanup."):0;}s->io.sleep_ms(s->io.context,50);polls++;}while(polls<242&&s->io.clock_ms(s->io.context)-started<12000);
     return fail(s,"SPI remained busy during session cleanup.");
 }
-static int wren(sp_session *s){const uint8_t b[]={0x92,0x10,0x06};if(finish_spi(s,send(s,b,sizeof b)))return -1;uint8_t v;if(status(s,&v))return -1;if((v&3)!=2)return fail(s,"SPI write-enable latch was not set.");return 0;}
+static int wren(sp_session *s){const uint8_t b[]={0x92,0x10,0x06};if(finish_spi(s,send(s,b,sizeof b)))return -1;uint8_t v;if(status(s,&v))return -1;if((v&3)!=2||(s->strict_status&&v!=2))return fail(s,"SPI write-enable latch was not set or flash protection changed.");return 0;}
 static int read_page(sp_session *s,uint32_t address,uint8_t *out){
     if(address>SP_LIMIT-SP_PAGE)return fail(s,"SPI read exceeds supported firmware layout.");
     const uint8_t a[]={0x92,0x10,0x03,(uint8_t)(address>>16),(uint8_t)(address>>8),(uint8_t)address},b[]={0x92,0x11};
@@ -127,6 +127,7 @@ static int flash_setup_attempt(sp_session *s,unsigned attempt){
             requested,v,before,attempt,(unsigned long long)elapsed);
     fflush(stdout);
     if(v!=requested){snprintf(s->error,sizeof s->error,"Flash-access enable mismatch: requested %02X, observed %02X. Nothing erased.",requested,v);return 1;}
+    s->enabled_reg4=v;
     return 0;
 }
 int sp_flash_setup(sp_session *s){
@@ -171,3 +172,78 @@ int sp_program(sp_session *s,const uint8_t *d,size_t n,const uint8_t *prior,size
     memcpy(target,prior,span);memcpy(target,d,n);int rc=program_region(s,target,span,progress,context);free(target);return rc;
 }
 int sp_restore(sp_session *s,const uint8_t *d,size_t n,sp_progress progress,void *context){sp_image info;if(sp_validate_backup(d,n,&info,s->error,sizeof s->error))return -1;return program_region(s,d,n,progress,context);}
+
+/* No block erase is necessary on a proven blank slot. Issue #4, ad-walker:
+   commit and verify the length page before any other program command. */
+static int first_page(sp_session *s,const uint8_t *image,size_t n,uint32_t offset){
+    uint8_t page[SP_PAGE],enabled;
+    if(offset>=n||offset%SP_PAGE||n>SP_LIMIT-SP_BASE)
+        return fail(s,"Invalid first-update page.");
+    size_t count=n-offset<SP_PAGE?n-offset:SP_PAGE;
+    if(reg4_read(s,&enabled))return -1;
+    if(enabled!=s->enabled_reg4||!(enabled&0x80))
+        return fail(s,"Flash access changed during first update. Operation stopped.");
+    /* Check the entire destination page again, including any unwritten tail.
+       This is never used to repair a partially programmed slot. */
+    if(read_page(s,SP_BASE+offset,page))return -1;
+    for(size_t i=0;i<SP_PAGE;i++)if(page[i]!=0xff)
+        return fail(s,"First-update page is no longer blank. Operation stopped.");
+    if(!memcmp(page,image+offset,count))return 0;
+    s->first_page_attempted=true;
+    if(program_page(s,SP_BASE+offset,image+offset,count)||
+       read_page(s,SP_BASE+offset,page))return -1;
+    for(size_t i=0;i<SP_PAGE;i++){
+        uint8_t expected=i<count?image[offset+i]:0xff;
+        if(page[i]!=expected)return fail(s,offset==SP_BLOCK?
+            "First-update length page failed readback. No later page attempted.":
+            "First-update page failed readback. No later page attempted.");
+    }
+    return 0;
+}
+
+int sp_program_v107(sp_session *s,const uint8_t *image,size_t n,const uint8_t *saved,size_t bytes,
+                    sp_progress progress,void *context){
+    if(!s->flash_ready||!s->reg4_saved||!sp_v107_geometry(s)||!(s->enabled_reg4&0x80))
+        return fail(s,"First update requires verified 8 MiB C22017 flash access.");
+    if(sp_validate_v107_pair(saved,bytes,image,n,s->error,sizeof s->error))return -1;
+    s->strict_status=true;
+    uint8_t page[SP_PAGE],st,enabled;
+    /* Match both halves, including device-specific data outside the package.
+       No WREN is issued until the reconnected unit passes this comparison. */
+    for(uint32_t at=0;at<SP_LIMIT;at+=SP_PAGE){
+        if(read_page(s,at,page))return -1;
+        if(memcmp(page,saved+at,SP_PAGE))
+            return fail(s,"First-update flash differs from the private snapshot. Nothing programmed.");
+        if(progress&&at%SP_BLOCK==0)progress(context,"Rechecking",at+SP_PAGE,SP_LIMIT);
+    }
+    if(progress)progress(context,"Rechecking",SP_LIMIT,SP_LIMIT);
+    if(identify(s))return -1;
+    if(!sp_v107_geometry(s))return fail(s,"First-update geometry changed. Nothing programmed.");
+    if(reg4_read(s,&enabled)||status(s,&st))return -1;
+    if(enabled!=s->enabled_reg4||st)
+        return fail(s,"First-update access or protection changed. Nothing programmed.");
+    /* Report before the first command. A failed transfer may still have
+       reached the chip, so a missing success line never permits a retry. */
+    if(progress)progress(context,"Programming",0,(uint32_t)n);
+    if(first_page(s,image,n,SP_BLOCK))return -1;
+    if(progress)progress(context,"Programming",SP_PAGE,(uint32_t)n);
+    uint32_t done=SP_PAGE;
+    for(uint32_t at=0;at<n;at+=SP_PAGE){
+        if(at==SP_BLOCK)continue;
+        if(first_page(s,image,n,at))return -1;
+        done+=(uint32_t)(n-at<SP_PAGE?n-at:SP_PAGE);
+        if(progress&&(done%SP_BLOCK==0||done==n))progress(context,"Programming",done,(uint32_t)n);
+    }
+    /* Check FW1, every updated byte and all untouched bytes to the end of FW2. */
+    for(uint32_t at=0;at<SP_LIMIT;at+=SP_PAGE){
+        if(read_page(s,at,page))return -1;
+        for(unsigned i=0;i<SP_PAGE;i++){
+            uint32_t pos=at+i;
+            uint8_t expected=pos>=SP_BASE&&pos-SP_BASE<n?image[pos-SP_BASE]:saved[pos];
+            if(page[i]!=expected)return fail(s,"First-update full-chip verification failed.");
+        }
+        if(progress&&(at%SP_BLOCK==0||at+SP_PAGE==SP_LIMIT))
+            progress(context,"Verifying",at+SP_PAGE,SP_LIMIT);
+    }
+    return 0;
+}

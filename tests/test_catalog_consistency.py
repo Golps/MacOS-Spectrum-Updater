@@ -47,4 +47,18 @@ assert c_rows == expected_c, (
     f"C: {c_rows}\nManifest: {expected_c}"
 )
 
+# The first-update pair narrows the target to the existing catalog entry.
+# A factory digest must never become an installable or restorable image.
+limits = (ROOT / "src/spectrum.h").read_text()
+beta = expected_swift["beta03"]
+assert f'#define SP_BETA03_SHA256 "{beta["sha256"]}"' in limits
+assert f'#define SP_BETA03_SIZE {hex(beta["byteCount"])}u' in limits
+factory = re.search(r'#define SP_V107_SHA256 "([0-9a-f]{64})"', limits)[1]
+assert factory == "f39c7e1ed524d18b758064d50580d384a6420110289152d3602c749f5f66d0e2"
+assert factory not in c_rows and factory not in swift
+prompts = (ROOT / "src/first-update.c").read_text()
+workflow = (ROOT / "src/UpdateWorkflow.swift").read_text()
+for line in re.findall(r'tell\("(V107 (?:cycle:|bridge detected)[^"]+)"\)', prompts):
+    assert line in workflow, line
+
 print(f"Catalog consistency passed: {len(swift_rows)} installable releases and {len(c_rows)} scaler authorization profiles.")

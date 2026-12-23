@@ -18,6 +18,16 @@ enum ManagedBackupTests {
         let reconnected = MonitorConnection(registryID: "42", locationID: "port-b", product: monitor.product, serial: monitor.serial)
         let other = MonitorConnection(registryID: "2", locationID: "port-a", product: monitor.product, serial: "UNIT-456")
         let noSerial = MonitorConnection(registryID: "3", locationID: "port-a", product: monitor.product, serial: "")
+        try check("factory evidence can never populate Restore") {
+            let snapshot = try ManagedBackups.factorySnapshot(root: root)
+            require(snapshot.pathExtension == "snapshot")
+            require(snapshot.deletingLastPathComponent().lastPathComponent == "Factory")
+            try Data(repeating: 0xff, count: 8 * 1024 * 1024).write(to: snapshot)
+            try ManagedBackups.saveFactoryLog("V107 evidence", snapshot: snapshot)
+            let saved = try ManagedBackups.list(for: monitor, root: root)
+            require(saved.isEmpty)
+            try rejects { try ManagedBackups.saveFactoryLog("wrong", snapshot: root.appendingPathComponent("bad.bin")) }
+        }
         let pending = try ManagedBackups.prepare(for: monitor, firmware: FirmwareCatalog.beta03, root: root)
         try check("private automatic destination, no existing file") {
             require(pending.url.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path)

@@ -61,6 +61,31 @@ bool sp_fw2_all_ff(const uint8_t *d,size_t n){
     for(size_t i=0;i<n;i++)if(d[i]!=0xff)return false;
     return true;
 }
+/* ad-walker, ES07D03 issue #3. Check the reported whole-image pin only
+   over the reported byte count, including the CRC trailer. Any difference
+   in the actual factory format must fail closed, never expand the catalog. */
+int sp_validate_v107_pair(const uint8_t *snapshot,size_t bytes,const uint8_t *target,size_t n,char *e,size_t z){
+    sp_image info;
+    if(!snapshot||bytes!=SP_LIMIT||!target||n!=SP_BETA03_SIZE)
+        return bad(e,z,"First update requires a complete 8 MiB snapshot and the original Beta03 image.");
+    if(sp_validate_image(target,n,&info,e,z))return -1;
+    if(!info.stock||strcmp(info.sha256,SP_BETA03_SHA256))
+        return bad(e,z,"First update requires the exact stock Beta03 image.");
+    if(!sp_fw2_all_ff(snapshot+SP_BASE,SP_LIMIT-SP_BASE))
+        return bad(e,z,"FW2 contains data. First update cannot erase or repair a slot.");
+    uint32_t start=le32(snapshot+0x10000),end=le32(snapshot+0x1000c);
+    if(start!=0x30080||end<=start||end>=SP_V107_SIZE-4||
+       le32(snapshot+0x10020)!=SP_V107_SIZE-4||
+       sp_crc32(snapshot,SP_V107_SIZE)!=0||
+       sp_crc32(snapshot+start,end-start)!=le32(snapshot+0x10014))
+        return bad(e,z,"Factory V107 length, layout or CRC did not match.");
+    char digest[65];sp_sha256(snapshot,SP_V107_SIZE,digest);
+    if(strcmp(digest,SP_V107_SHA256))
+        return bad(e,z,"Factory V107 SHA256 did not match the reported ES07D03 image.");
+    if(memcmp(snapshot,target,SP_BLOCK))
+        return bad(e,z,"The factory loader differs from the first 64 KiB of stock Beta03.");
+    return 0;
+}
 int sp_validate_backup(const uint8_t *d,size_t n,sp_image *o,char *e,size_t z){
     if(n!=SP_LIMIT-SP_BASE)return bad(e,z,"Full FW2 backup must be exactly 4 MiB.");
     uint32_t footer=le32(d+0x10020);

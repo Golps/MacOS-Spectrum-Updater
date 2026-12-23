@@ -45,15 +45,21 @@ The **source build** distinguishes these results. The published 1.0.1 app may in
 | Independent FW2 reads differ | The snapshots disagree. The updater cannot use either as a backup. |
 | Current FW2 validation failed | The slot contains data that failed the installed-image checks. A missing length alone cannot establish that the slot is empty. |
 
-These checks stop scaler backup, installation and restore before flash setup. The app can retain a private log and pending record. It creates no new restorable image in these cases. An existing backup cannot override the installed-image check.
+These checks stop ordinary scaler backup, installation and restore before flash setup. The app can retain a private log and pending record. It creates no new restorable image in these cases. An existing backup cannot override the installed-image check.
 
 Wait for maintenance to finish and follow the displayed restart instructions. Keep the label model, firmware version, connection route and any JEDEC ID shown in Diagnostics. Use **Copy Log** and remove personal details before sharing. Keep raw flash dumps private.
+
+### Factory V107 is unavailable or stops
+
+Only a physical **ES07D03** with Information showing V107 and the original **V108 Beta 3** can use [the separate first-update review](UPDATE-GUIDE.md#factory-v107-first-update). A placeholder serial, multiple devices, a different chip, any data in FW2 or an unrecognized factory image prevent this route. Do not change the selected model or force a second attempt.
+
+A power-cycle timeout, early reconnect or different USB route cancels the operation. If it stopped while waiting, restore monitor power. If programming began or write status is uncertain, keep the private snapshot and log and follow [Recovery](RECOVERY.md). The snapshot cannot restore V107.
 
 ## Flash-access enable mismatch
 
 This is a later step, after a verified backup. The updater requires the entire requested register value to read back correctly. The source build logs the original, requested and observed values, attempt number and milliseconds since the updater began ISP preflight. The clock starts after opening the USB bridge, so it cannot measure time since DC power or USB discovery.
 
-One V107 owner reported different readings early and late in startup. The timing window and cause are unknown. Do not time an installation to power-on, disconnect anything during maintenance or override protection. Keep the setup readings and note any change in USB hub visibility after restart.
+One V107 owner reported different readings early and late in startup. The timing window and cause are unknown. Only the separate factory route prompts for a DC cycle before programming. It logs time from detection of the returning bridge to successful setup. Never try to time a normal installation to power-on. Keep the setup readings and note changes in USB hub visibility after restart.
 
 ## Unsupported JEDEC chip or geometry
 

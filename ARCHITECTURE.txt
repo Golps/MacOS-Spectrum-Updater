@@ -1,4 +1,4 @@
-SPECTRUM IPS UPDATER 1.0.1 — IMPLEMENTED ROUTES AND VALIDATION LIMITS
+SPECTRUM IPS UPDATER 1.0.2 — IMPLEMENTED ROUTES AND VALIDATION LIMITS
 
 STOCK IMPORT
 No firmware is embedded. Exact size/SHA256 profiles accept original .bin files,
@@ -38,6 +38,15 @@ setup mismatches; no retry of failed USB requests. Two identical full reads,
 validated current image, exclusive durable backup and receipt before erase.
 Unknown chip/configuration blocks writes. Preserve factory FW1; verify the
 complete erase span. Backup restoration is a separate complete-FW2 route.
+
+First update is an explicit ES07D03 V107 to stock Beta03 operation only.
+Two complete 8 MiB snapshots must match. Require the factory pin, package and
+application checksums, an identical 64 KiB loader, all-FF FW2 and C22017.
+Sync a private non-restorable snapshot and receipt. After a prompted DC cycle,
+check the single bridge identity, enable access before the next bulk read,
+and compare the entire flash against the snapshot. No erase. Program the page
+at 0x410000 first, verify immediately, then check each page and all 8 MiB.
+Simulated only. Steady power and USB are required. Recovery is unknown.
 
 Included secondary components are flashed as bytes in the unchanged scaler
 container, then applied by the monitor on restart. No standalone HDMI image is

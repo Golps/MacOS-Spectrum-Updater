@@ -37,6 +37,16 @@ Supported scaler geometry is Macronix C22017/C22018, with a fixed FW2 update win
 
 Included secondary components travel as unchanged bytes in the stock scaler container. The monitor applies the relevant components after restart. This is why a scaler package can include an HDMI/bridge update without a standalone raw-HDMI backend.
 
+### First update from factory V107
+
+`first-update.c` implements an opt-in operation with its own CLI verb. The ordinary flash, backup, restore and USB paths never fall through to it. Only the physical ES07D03 label, stock V108 Beta 3 target and C22017 geometry qualify. The [owner's report](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) did not identify the flash chip. Eight MiB alone is insufficient.
+
+Before setup, compare two complete reads. Require the reported factory SHA256 over exactly `0x145774` bytes including the CRC, bounded application and package CRCs, a first 64 KiB identical to Beta03 and all 4 MiB of FW2 erased-looking. Save an exclusive, synced 8 MiB snapshot and a receipt marked `restorable: false`. It stays outside the restore catalog. The factory hash is never a firmware target.
+
+After a planned disconnect, require the same USB serial, product, port, directly paired bridge, one new registry ID and ten seconds of observed absence. Keep the ordinary ISP entry waits, signature, JEDEC, register readback and zero-status check, then compare all 8 MiB with the snapshot. Recheck access and status before programming. A changed byte or missed access window stops the operation. Startup discovery remains passive.
+
+Following [ad-walker’s proposal](https://github.com/Golps/MacOS-Spectrum-Updater/issues/4), this path has no erase. Check and program `0x410000` first, immediately verify all 256 bytes, skip that page in the remaining pass and check each other page before and after programming. Finish by comparing all 8 MiB including FW1 and the untouched tail. There is no automatic retry of a program operation. Power-loss and boot recovery remain unknown.
+
 ## USB hub/PD engine
 
 `vli.c` implements a separate vendor-control SPI protocol and pure flash planner. `vli-cli.c` adds model authorization, a read-only installed-scaler check, paired-hub opening, consistent shared-flash reads, backup receipt creation, programming, and final verification.

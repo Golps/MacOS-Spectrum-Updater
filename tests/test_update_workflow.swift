@@ -70,6 +70,40 @@ import Foundation
         precondition(FailureNotice.fw2ReadExplanation("Independent FW2 reads differ; nothing erased.") == nil)
         precondition(FailureNotice.fw2ReadExplanation("Image: /tmp/FW2 appears blank.bin") == nil)
         precondition(FailureNotice.fw2ReadExplanation("Automatic model identification could not recognize") == nil)
+        for model in ["ES07D03", "ES07DC9", "ES07E30", "ES07D02", "unknown"] {
+            for release in FirmwareCatalog.entries {
+                let eligible = model == "ES07D03" && release.id == "beta03"
+                precondition(FactoryStep.offered(model: model, release: release) == eligible)
+            }
+        }
+        precondition(FactoryStep.warning.contains("Restore cannot") && FactoryStep.warning.contains("simulation only"))
+        precondition(FactoryStep.warning.contains("starts the write automatically"))
+        var factory = FactoryStep.reading
+        let prompts: [(String, FactoryStep)] = [
+            ("V107 cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt.", .disconnect),
+            ("V107 cycle: keep monitor DC disconnected for 10 seconds.", .hold),
+            ("V107 cycle: reconnect monitor DC now. Keep power and USB connected until finished.", .reconnect),
+            ("V107 bridge detected. Keep power and USB connected.", .checking),
+            ("Programming 0/1344628", .writing)
+        ]
+        factory.consume(prompts[2].0)
+        precondition(factory == .reading)
+        for (line, next) in prompts {
+            factory.consume(line)
+            precondition(factory == next && !factory.message.isEmpty && !factory.title.isEmpty)
+        }
+        factory.consume(prompts[0].0)
+        precondition(factory == .writing)
+        let begun = "V107 preflight: checking\n"
+        for (output, title) in [
+            ("V107 stopped before programming. Nothing programmed.", "Stopped before writing"),
+            ("Programming 0/1344628\nUSB request failed", "First update interrupted"),
+            ("First-update length page failed readback.", "Verification failed"),
+            ("V107 programming and full 8 MiB readback succeeded.\nSession cleanup errors: 1.", "Session cleanup failed")
+        ] {
+            precondition(FailureNotice.describe(.install, output: begun + output).title == title)
+        }
+        print("Factory V107 routing, power prompts and failure notices passed.")
         print("Confirmation and failure-phase checks passed.")
         print("Failure actions, power-cycle gates and comparison identity checks passed.")
     }

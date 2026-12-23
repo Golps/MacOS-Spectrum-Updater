@@ -85,6 +85,25 @@ enum ManagedBackups {
         return location
     }
 
+    // Eight MiB of private factory evidence must never appear as a
+    // four-MiB restore candidate, even after an interrupted session.
+    static func factorySnapshot(root: URL? = nil) throws -> URL {
+        let base = try directory(root: root)
+        let folder = try directory(root: base.appendingPathComponent("Factory", isDirectory: true))
+        let result = folder.appendingPathComponent(UUID().uuidString.lowercased() + ".snapshot")
+        guard !FileManager.default.fileExists(atPath: result.path) else { throw ManagedBackupError.storageUnavailable }
+        return result
+    }
+
+    static func saveFactoryLog(_ output: String, snapshot: URL) throws {
+        guard snapshot.pathExtension == "snapshot",
+              UUID(uuidString: snapshot.deletingPathExtension().lastPathComponent) != nil,
+              snapshot.deletingLastPathComponent().lastPathComponent == "Factory" else {
+            throw ManagedBackupError.invalidRecord
+        }
+        try writePrivate(Data(output.utf8), to: snapshot.appendingPathExtension("log"))
+    }
+
     static func prepare(for monitor: MonitorConnection, firmware: FirmwareRelease?, root: URL? = nil) throws -> PendingBackup {
         let base = try directory(root: root)
         let directory = firmware?.component != nil && firmware?.component != .scaler ? try self.directory(root: base.appendingPathComponent("USB", isDirectory: true)) : base

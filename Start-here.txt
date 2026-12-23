@@ -1,4 +1,4 @@
-SPECTRUM IPS UPDATER 1.0.1 — macOS 13+, Apple Silicon / Intel
+SPECTRUM IPS UPDATER 1.0.2 — macOS 13+, Apple Silicon / Intel
 
 1. Connect the monitor's USB data cable directly to your Mac. In the monitor's
    Select USB hub source setting, select that upstream port. For hub/PD updates,
@@ -35,10 +35,21 @@ coverage is in the compatibility guide linked below. Unrecognized
 installed firmware or hardware stops before erase. ES07DCA has no verified
 release profile in this build; OLED models use different routes and are excluded.
 
-If the update slot (FW2) appears blank, the updater stops before saving a
+If the update slot (FW2) appears blank, normal installation stops before saving a
 scaler backup or erasing anything. The slot may be unused or unreadable.
 Keep the diagnostic log and the original model selection. Wait for
 maintenance to end before following any restart instructions.
+
+First update from factory V107 (simulation only)
+Only for a physical ES07D03 showing V107, using the original V108 Beta 3.
+Choose Factory V107... at review only if you understand the risk. Use a
+separately powered Mac and a second screen. One direct connection, a usable
+serial, an exact factory image, blank FW2 and an 8 MiB C22017 chip are required.
+The 8 MiB snapshot is private evidence. Restore cannot use it.
+Unplug the monitor's DC cable ONLY at the dedicated prompt. Leave USB connected.
+Wait for Reconnect monitor DC now. Reconnect once. Writing starts automatically
+if all checks pass. Never unplug either cable during writing or verification.
+Unknown recovery after interruption can mean the monitor does not start.
 
 Use Show Backups in Finder to view the local backup folder.
 To revert, choose the compatible original vendor firmware file for that component.
@@ -63,7 +74,7 @@ Update guide https://github.com/Golps/MacOS-Spectrum-Updater/blob/main/docs/UPDA
 Compatibility https://github.com/Golps/MacOS-Spectrum-Updater/blob/main/docs/COMPATIBILITY.md
 No monitor operation is performed merely by opening the app or reading this guide.
 
-UI revision — build 16
+UI revision — build 17
 The entire workflow fits on one page; only the diagnostics log scrolls.
 Connection polling updates the screen only when the connection changes.
 The flat step indicator uses a progress line and completion checks, without button backgrounds.

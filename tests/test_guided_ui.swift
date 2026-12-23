@@ -117,6 +117,15 @@ enum GuidedUITests {
                 require(!view.progress.isIndeterminate && view.progress.doubleValue == 38, "phase progress is displayed")
                 view.present(GuidedPresentation(step: 4, title: "V108 Beta 3 installed", message: "Unplug the monitor’s DC power for at least 10 seconds. If Processing update appears, wait until it finishes and power-cycle again.", primaryTitle: "I’ve Finished the Power Cycle", primaryEnabled: true))
                 require(view.primaryButton.isEnabled && view.progress.isHidden, "finish state gives the next action")
+                for step in FactoryStep.allCases {
+                    view.present(GuidedPresentation(step: 3, title: step.title, message: step.message,
+                                                    primaryTitle: "Please Wait…", running: true))
+                    host.layoutSubtreeIfNeeded()
+                    require(!view.primaryButton.isEnabled && !view.restoreButton.isEnabled, "first update locks other actions")
+                    require(view.steps[2].isHighlighted, "first update remains on Install")
+                    require(view.convert(view.detailsScroll.bounds, from: view.detailsScroll).maxY <= 741,
+                            "the full factory prompt fits with diagnostics")
+                }
                 for state in [
                     GuidedPresentation(step: 1, title: "Choose your firmware", message: "Select the model on your monitor’s label, then choose the original vendor ZIP, .bin, or USB installer. USB packages load both hub and PD updates. Scaler packages include their HDMI/bridge update.", primaryTitle: "Choose Firmware File…", primaryEnabled: true),
                     GuidedPresentation(step: 3, title: "Ready to install 19.02", message: "Click Install to begin. A verified backup will be saved automatically. Keep monitor power and USB connected until installation finishes. For USB updates, prefer USB-B with video on HDMI or DisplayPort. Disconnect USB storage and accessories, and keep your Mac powered independently.", primaryTitle: "Install 19.02", primaryEnabled: true),

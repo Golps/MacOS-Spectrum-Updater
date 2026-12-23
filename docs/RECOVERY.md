@@ -40,6 +40,10 @@ The engine backs up the entire supported shared USB SPI flash before writing a s
 
 Factory/recovery partitions are preserved by the component planner, but power-loss fallback behavior is not certified on physical monitors by the offline tests. Do not describe the retained factory payload as a guarantee that a failed update will recover itself.
 
+## Factory V107 snapshots
+
+A first update saves an 8 MiB file under **Show Backups in Finder → Factory** with a separate receipt and log. It contains private device data and an empty update slot. Restore cannot use it to reinstall V107. Never upload it, extract the factory firmware for installation or attempt a whole-chip rewrite. If an update stops after page programming starts, keep the files for qualified support.
+
 ## If power or USB is lost
 
 Updates assume uninterrupted power to both devices and a stable USB data connection. An unexpected interruption during a write can leave a partially programmed image. We do not know whether the monitor will boot from factory firmware, retry the incomplete image or fail to start. Preserving the factory region cannot guarantee automatic recovery.

@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.2 — build 17
+
+- Add a separate, explicitly confirmed first update for the reported ES07D03 V107 factory image and stock V108 Beta 3. Save an 8 MiB diagnostic snapshot, check the returning monitor, skip erases, write the length page first and verify the whole chip. Hardware validation is pending.
 
 - Explain the need for uninterrupted power and USB and the limits of recovery after an unexpected interruption.
 
-- Explain matching all-`0xFF` scaler reads and recheck the scaler signature before reporting a possibly empty FW2 slot. Installation and restore stay blocked.
+- Explain matching all-`0xFF` scaler reads and recheck the scaler signature before reporting a possibly empty FW2 slot. Normal installation and restore stay blocked on blank slots.
 - Include the original register value, attempt number and elapsed time in flash-access diagnostics.
 - Add offline tests based on [@ad-walker’s V107 report](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) and [loader research](https://github.com/Golps/MacOS-Spectrum-Updater/issues/4).
 

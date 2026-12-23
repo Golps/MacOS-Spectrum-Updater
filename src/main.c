@@ -1,4 +1,5 @@
 #include "macos.h"
+#include "first-update.h"
 #include "vli-cli.h"
 #include "known-firmware.h"
 #include <errno.h>
@@ -10,7 +11,7 @@
 #include <sys/stat.h>
 #include <signal.h>
 #include <unistd.h>
-static void usage(void){puts("Spectrum Updater 1.0.1 — macOS IPS firmware tool\n"
+static void usage(void){puts("Spectrum Updater 1.0.2 — macOS IPS firmware tool\n"
 "  spectrum-updater inspect IMAGE.bin\n"
 "  spectrum-updater inspect-usb HUB_OR_PD.bin\n"
 "  spectrum-updater flash-usb HUB_OR_PD.bin --device REGISTRY_ID\n"
@@ -23,11 +24,16 @@ static void usage(void){puts("Spectrum Updater 1.0.1 — macOS IPS firmware tool
 "  spectrum-updater flash IMAGE.bin --device REGISTRY_ID --confirm ES07D03\n"
 "                   --sha256 EXPECTED_HASH --backup NEW_BACKUP.bin\n"
 "                   [--label-confirm ES07D03]\n"
+"  spectrum-updater install-v107 BETA03.bin --device REGISTRY_ID --auto-model ES07D03\n"
+"                   --sha256 EXPECTED_HASH --snapshot NEW_PRIVATE.snapshot\n"
+"                   --label-confirm ES07D03 --acknowledge-no-restore\n"
 "  spectrum-updater restore RAW_BACKUP.bin --device REGISTRY_ID --confirm ES07D03\n"
 "                   --sha256 RAW_BACKUP_HASH --backup NEW_BACKUP.bin\n"
 "App operations use --auto-model MODEL. Both modes verify installed firmware before writes.\n"
 "Shared installed scaler images may also require --label-confirm MODEL before writing.\n"
 "Automatic model verification requires a known compatible installed scaler image.\n"
+"install-v107 requires factory V107, blank FW2, an explicit DC cycle and stable USB identity.\n"
+"It cannot restore factory state. Loss of power or USB during writing can prevent boot.\n"
 "inspect is offline; devices reads the OS registry. backup/verify enter ISP and\n"
 "can interrupt the display. flash writes scaler FW2; flash-usb writes the paired hub/PD SPI.\n"
 "No automatic device choice, driver seizure, privileged helper or root elevation.");}
@@ -48,7 +54,18 @@ int main(int argc,char **argv){
     int usb_result=sp_vli_cli(argc,argv);if(usb_result>=0)return usb_result;
     if(argc==2&&!strcmp(argv[1],"devices"))return sp_macos_list()?1:0;
     if(argc<3){usage();return 2;}const char *cmd=argv[1],*file=argv[2];bool inspect=!strcmp(cmd,"inspect"),inspect_backup=!strcmp(cmd,"inspect-backup"),backup=!strcmp(cmd,"backup"),verify=!strcmp(cmd,"verify"),flash=!strcmp(cmd,"flash"),restore=!strcmp(cmd,"restore");
-    if(!(inspect||inspect_backup||backup||verify||flash||restore)){usage();return 2;}char err[256]={0};uint8_t *image=NULL;size_t n=0;sp_image info={0};
+    bool first=!strcmp(cmd,"install-v107");
+    /* A new, explicit verb. No extra flag can turn a normal install, restore,
+       read or a failed validation into a first-update request. */
+    if(first&&(argc!=14||strcmp(argv[3],"--device")||strcmp(argv[5],"--auto-model")||
+       strcmp(argv[6],"ES07D03")||strcmp(argv[7],"--sha256")||
+       strcmp(argv[8],SP_BETA03_SHA256)||strcmp(argv[9],"--snapshot")||!argv[10][0]||
+       strcmp(argv[11],"--label-confirm")||strcmp(argv[12],"ES07D03")||
+       strcmp(argv[13],"--acknowledge-no-restore"))){
+        fprintf(stderr,"First update requires ES07D03 label confirmation, stock Beta03, a new snapshot and acknowledgement of no restore. Nothing sent.\n");
+        return 2;
+    }
+    if(!(inspect||inspect_backup||backup||verify||flash||restore||first)){usage();return 2;}char err[256]={0};uint8_t *image=NULL;size_t n=0;sp_image info={0};
     if(!backup){if(sp_load(file,&image,&n,SP_LIMIT-SP_BASE,err,sizeof err)||((restore||inspect_backup)?sp_validate_backup(image,n,&info,err,sizeof err):sp_validate_image(image,n,&info,err,sizeof err))){fprintf(stderr,"%s\n",err);free(image);return 1;}
         printf("Image: %s\nBytes: %zu\nSHA256: %s\nStock release: %s\nValidated: outer/application CRC32, staged main-build CRC16 and %u component CRC16 values\nFlash interval: 0x%06X–0x%06X; erase span %zu bytes\n",file,n,info.sha256,info.stock?info.stock:"experimental/unrecognized",info.components,SP_BASE,SP_BASE+(unsigned)n,(n+SP_BLOCK-1)/SP_BLOCK*SP_BLOCK);fflush(stdout);}
     if(inspect||inspect_backup){free(image);return 0;}
@@ -61,6 +78,12 @@ int main(int argc,char **argv){
         if(!sp_installable_model(target_info.sha256,model)){fprintf(stderr,"This target image is not in the selected IPS model catalog. Nothing sent.\n");free(image);return 2;}}
     errno=0;char *tail;unsigned long long id=strtoull(device,&tail,10);if(errno||!*device||*tail||!id){fprintf(stderr,"Invalid registry ID.\n");free(image);return 2;}
     if((flash||restore)&&(!expected||strcmp(expected,info.sha256)||!out||(flash&&!info.stock))){fprintf(stderr,"Flash/restore requires the exact SHA256, a new backup path, and a stock image for installation.\n");free(image);return 2;}
+    if(first&&(n!=SP_BETA03_SIZE||!info.stock||strcmp(info.sha256,SP_BETA03_SHA256)||
+       strcmp(info.sha256,expected)||!label_confirm||strcmp(label_confirm,"ES07D03")||
+       !auto_model||strcmp(auto_model,"ES07D03")||access(argv[10],F_OK)==0)){
+        fprintf(stderr,"First update requires stock Beta03 and a new private snapshot path. Nothing sent.\n");
+        free(image);return 2;
+    }
     /* Reserve an exclusive backup path before touching hardware. Defer content
        creation to the durable exclusive writer; never overwrite an old backup. */
     if(backup||flash||restore){const char *p=backup?file:out;if(access(p,F_OK)==0){fprintf(stderr,"Backup destination already exists. Nothing sent.\n");free(image);return 2;}}
@@ -75,6 +98,10 @@ int main(int argc,char **argv){
     struct sigaction guarded={0},old_int,old_term,old_pipe;guarded.sa_handler=SIG_IGN;sigaction(SIGINT,&guarded,&old_int);sigaction(SIGTERM,&guarded,&old_term);sigaction(SIGPIPE,&guarded,&old_pipe);
     sp_macos native;sp_session s={0};int rc=1;
     uint32_t awake=sp_macos_keep_awake(err,sizeof err);if(!awake){fprintf(stderr,"%s\n",err);goto unlocked;}
+    if(first){
+        rc=sp_install_v107((uint64_t)id,image,n,argv[10],progress,NULL)?1:0;
+        goto unlocked;
+    }
     if(sp_macos_open((uint64_t)id,&native,&s.io,err,sizeof err)){fprintf(stderr,"%s\n",err);goto unlocked;}
     if(sp_begin(&s)){fprintf(stderr,"%s\n",s.error);goto cleanup;}
     printf("Flash profile: JEDEC %02X%02X%02X, %u MiB; firmware window 0x400000–0x800000.\n",s.jedec[0],s.jedec[1],s.jedec[2],s.flash_capacity/1048576u);fflush(stdout);

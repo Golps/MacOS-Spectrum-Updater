@@ -13,6 +13,9 @@ static const char *expected_backup;
 static const char *selected_model="ES07D03";
 #define CHECK(x) do { ++assertions; if (!(x)) { fprintf(stderr,"Model test failed line %d: %s\n",__LINE__,#x); abort(); } } while(0)
 int sp_macos_list(void) { CHECK(false); return -1; }
+int sp_install_v107(uint64_t id,const uint8_t *d,size_t n,const char *path,sp_progress p,void *c) {
+    (void)id;(void)d;(void)n;(void)path;(void)p;(void)c;CHECK(false);return -1;
+}
 uint32_t sp_macos_keep_awake(char *e,size_t z){(void)e;(void)z;return 1;}
 void sp_macos_release_awake(uint32_t id){CHECK(id==1);}
 int sp_macos_open(uint64_t id,sp_macos *m,sp_transport *t,char *e,size_t z) { (void)m;(void)t;(void)e;(void)z;CHECK(id==1);opens++;return 0; }

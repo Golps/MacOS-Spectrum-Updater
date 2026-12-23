@@ -36,11 +36,8 @@ static int open_role(uint64_t requested,uint16_t expected_pid,sp_macos *m,sp_tra
 void sp_macos_close(sp_macos *m){if(m->usb){(*m->usb)->USBDeviceClose(m->usb);(*m->usb)->Release(m->usb);m->usb=NULL;}}
 
 int sp_macos_open(uint64_t requested,sp_macos *m,sp_transport *t,char *err,size_t z){return open_role(requested,0x8886,m,t,err,z);}
-int sp_macos_open_paired_hub(uint64_t requested,sp_macos *m,sp_transport *t,char *err,size_t z){
-    io_iterator_t it=iterator();io_service_t s=0,bridge=0;
-    if(!it){snprintf(err,z,"Cannot enumerate monitor USB hierarchy.");return -1;}
-    while((s=IOIteratorNext(it))){uint64_t id=0;IORegistryEntryGetRegistryEntryID(s,&id);if(id==requested&&target(s)){bridge=s;break;}IOObjectRelease(s);}IOObjectRelease(it);
-    if(!bridge){snprintf(err,z,"Selected monitor bridge is absent. Refresh Connection.");return -1;}
+/* Consumes the caller's reference to the bridge on every path. */
+static uint64_t take_direct_hub(io_service_t bridge){
     uint64_t hub=0;io_registry_entry_t child=bridge;
     /* Only an actual ancestor of the selected billboard can supply shared SPI.
      * Never select another VIA hub by serial (many use placeholder serials). */
@@ -54,6 +51,46 @@ int sp_macos_open_paired_hub(uint64_t requested,sp_macos *m,sp_transport *t,char
         child=parent;
     }
     if(child)IOObjectRelease(child);
+    return hub;
+}
+
+int sp_macos_single_bridge(sp_bridge *out,char *err,size_t z){
+    io_iterator_t it=iterator();io_service_t service=0,bridge=0;
+    memset(out,0,sizeof *out);
+    if(!it){snprintf(err,z,"Cannot enumerate the USB registry during first update.");return -1;}
+    while((service=IOIteratorNext(it))){
+        if(!target(service)){IOObjectRelease(service);continue;}
+        if(bridge){
+            IOObjectRelease(service);IOObjectRelease(bridge);IOObjectRelease(it);
+            snprintf(err,z,"First update requires exactly one connected Spectrum bridge.");return -1;
+        }
+        bridge=service;
+    }
+    bool valid=IOIteratorIsValid(it);
+    IOObjectRelease(it);
+    if(!valid){
+        if(bridge)IOObjectRelease(bridge);
+        snprintf(err,z,"USB registry changed during first-update enumeration.");return -1;
+    }
+    if(!bridge)return 0;
+    IORegistryEntryGetRegistryEntryID(bridge,&out->registry);
+    out->location=number(bridge,"locationID");
+    text_property(bridge,"USB Product Name",out->product,sizeof out->product);
+    text_property(bridge,"USB Serial Number",out->serial,sizeof out->serial);
+    uint64_t hub=take_direct_hub(bridge);
+    if(!out->registry||!out->location||!hub||!out->product[0]){
+        snprintf(err,z,"First update needs one directly paired 2109:8886 / 2109:2822 connection on a known port.");
+        return -1;
+    }
+    return 1;
+}
+
+int sp_macos_open_paired_hub(uint64_t requested,sp_macos *m,sp_transport *t,char *err,size_t z){
+    io_iterator_t it=iterator();io_service_t s=0,bridge=0;
+    if(!it){snprintf(err,z,"Cannot enumerate monitor USB hierarchy.");return -1;}
+    while((s=IOIteratorNext(it))){uint64_t id=0;IORegistryEntryGetRegistryEntryID(s,&id);if(id==requested&&target(s)){bridge=s;break;}IOObjectRelease(s);}IOObjectRelease(it);
+    if(!bridge){snprintf(err,z,"Selected monitor bridge is absent. Refresh Connection.");return -1;}
+    uint64_t hub=take_direct_hub(bridge);
     if(!hub){snprintf(err,z,"The selected monitor has no directly paired VIA 2109:2822 USB2 hub. Check the upstream cable and hub source. Nothing sent.");return -1;}
     return open_role(hub,0x2822,m,t,err,z);
 }

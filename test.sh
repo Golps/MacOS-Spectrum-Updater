@@ -15,3 +15,11 @@ xcrun clang -std=c11 -g -O1 -Wall -Wextra -Werror -Wno-deprecated-declarations \
 build/test-protocol build/fixtures/beta03.bin > build/protocol-test-log.txt
 cat build/protocol-test-log.txt
 "$task_python" tests/record_protocol_evidence.py
+xcrun clang -std=c11 -g -O1 -Wall -Wextra -Werror -Wno-deprecated-declarations \
+  -fsanitize=address,undefined tests/test_first_update.c src/protocol.c src/files.c \
+  -lz -o build/test-first-update
+build/test-first-update build/fixtures/beta03.bin > build/first-update-test-log.txt 2>&1 || {
+    tail -n 50 build/first-update-test-log.txt
+    exit 1
+}
+tail -n 1 build/first-update-test-log.txt
