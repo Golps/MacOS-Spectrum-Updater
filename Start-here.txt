@@ -15,6 +15,8 @@ SPECTRUM IPS UPDATER 1.0.1 — macOS 13+, Apple Silicon / Intel
    The tool checks the installed scaler/profile and, for USB updates, the paired hub controller,
    chip and shared-flash layout. It saves a durable verified backup before erase.
    Keep the Mac awake, with power and USB connected, until it finishes.
+   If power or USB fails during a write, the monitor might not restart.
+   Automatic recovery is unknown. Keep the private backup and log.
 5. Follow the 10-second DC power-cycle instruction. If a scaler update shows
    Processing update, wait for it to finish and power-cycle once more.
 6. Check the version on the monitor. You can close the app or choose another
@@ -32,6 +34,11 @@ All four are listed in the model menu. Exact release and chip
 coverage is in the compatibility guide linked below. Unrecognized
 installed firmware or hardware stops before erase. ES07DCA has no verified
 release profile in this build; OLED models use different routes and are excluded.
+
+If the update slot (FW2) appears blank, the updater stops before saving a
+scaler backup or erasing anything. The slot may be unused or unreadable.
+Keep the diagnostic log and the original model selection. Wait for
+maintenance to end before following any restart instructions.
 
 Use Show Backups in Finder to view the local backup folder.
 To revert, choose the compatible original vendor firmware file for that component.

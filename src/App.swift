@@ -595,10 +595,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func failureExplanation(_ output: String) -> String {
+        if let explanation = FailureNotice.fw2ReadExplanation(output) { return explanation }
         if output.contains("lacks a supported geometry profile") || output.contains("No validated flash geometry profile") || output.contains("has no supported 4-KiB profile") {
             return "This flash chip isn’t supported. Check Diagnostics for the chip ID. Don’t retry with another model."
         }
-        if output.contains("Automatic model identification could not recognize") || output.contains("Connected scaler lacks required") || output.contains("selected IPS model catalog") || output.contains("Current FW2 validation failed") || output.contains("Installed scaler is not a known compatible") {
+        if output.contains("Automatic model identification could not recognize") || output.contains("Connected scaler lacks required") || output.contains("selected IPS model catalog") || output.contains("Installed scaler is not a known compatible") {
             return "The installed firmware doesn’t match a known profile for this selection. Check the model on the monitor label."
         }
         if output.contains("Scaler setup register did not read back correctly") || output.contains("Flash-access enable mismatch") || output.contains("Flash-access enable did not read back correctly") {

@@ -32,6 +32,29 @@ Use the model on the physical label. Do not try another model to make the file p
 
 If the installed scaler image is an unrecognized older factory release, the engine can reject it even when the selected target file and physical model appear appropriate. Report that exact version and public firmware reference instead of bypassing the installed-profile check.
 
+## FW2 appears blank
+
+A monitor may be running factory firmware in FW1 while FW2, the separate 4 MiB update slot, appears empty. [@ad-walker reported this on one ES07D03 with V107](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) using a separate tool. A read fault can also return only `0xFF`.
+
+The **source build** distinguishes these results. The published 1.0.1 app may instead report an invalid FW2 footer or a profile mismatch.
+
+| Result | What it means |
+| --- | --- |
+| FW2 appears blank | Both complete reads returned only `0xFF`. The scaler signature was readable before and after. The updater still cannot verify the contents or the model. |
+| FW2 read check failed | Both reads returned only `0xFF` and the signature recheck failed. Check the direct USB data connection and selected upstream port after maintenance ends. |
+| Independent FW2 reads differ | The snapshots disagree. The updater cannot use either as a backup. |
+| Current FW2 validation failed | The slot contains data that failed the installed-image checks. A missing length alone cannot establish that the slot is empty. |
+
+These checks stop scaler backup, installation and restore before flash setup. The app can retain a private log and pending record. It creates no new restorable image in these cases. An existing backup cannot override the installed-image check.
+
+Wait for maintenance to finish and follow the displayed restart instructions. Keep the label model, firmware version, connection route and any JEDEC ID shown in Diagnostics. Use **Copy Log** and remove personal details before sharing. Keep raw flash dumps private.
+
+## Flash-access enable mismatch
+
+This is a later step, after a verified backup. The updater requires the entire requested register value to read back correctly. The source build logs the original, requested and observed values, attempt number and milliseconds since the updater began ISP preflight. The clock starts after opening the USB bridge, so it cannot measure time since DC power or USB discovery.
+
+One V107 owner reported different readings early and late in startup. The timing window and cause are unknown. Do not time an installation to power-on, disconnect anything during maintenance or override protection. Keep the setup readings and note any change in USB hub visibility after restart.
+
 ## Unsupported JEDEC chip or geometry
 
 A chip may have a valid ID but no supported geometry/configuration profile. The operation stops before erase when this is detected. Document the reported ID and exact model; do not substitute a guessed flash size. D03 C22017/C22018 profiles already incorporate the earlier chip-size correction.

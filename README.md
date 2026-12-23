@@ -43,6 +43,16 @@ A supported profile means the software recognizes the specified model/release/co
 
 This app installs unchanged vendor firmware. It does not claim to resolve blackouts, HDR/refresh-rate transitions, or wake delays through custom firmware changes.
 
+### Keep power and USB connected
+
+**Start only if the monitor and Mac can stay powered throughout the update.** Follow the app’s instructions for any planned restart. A loss of power or USB during a write can leave the monitor unable to start. We don’t know whether a particular unit will fall back to its factory firmware. A backup cannot guarantee recovery. [If an update is interrupted](docs/RECOVERY.md#if-power-or-usb-is-lost)
+
+### A first update can stop before backup
+
+A monitor can work from its factory firmware (FW1) while the update slot (FW2) appears empty. [@ad-walker](https://github.com/ad-walker) [reported this on one ES07D03 running V107](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3). An unreadable slot can look the same.
+
+**If FW2 appears blank, stop and keep the diagnostic log.** The updater cannot verify the installed profile or save a restorable scaler backup in this state. It blocks installation and restore before erase. Changing the selected model or trying to time the update at power-on won’t establish compatibility. [How to interpret the result](docs/TROUBLESHOOTING.md#fw2-appears-blank)
+
 ## Supported IPS model profiles
 
 | Model on the monitor label | Display | Accepted scaler releases |
@@ -112,6 +122,7 @@ The app is created at `build/Spectrum Updater.app`.
 
 ```sh
 # No firmware downloads or monitor access:
+python3 tests/test_fw2_selection.py
 sh test-catalog.sh
 sh test-ui.sh
 
@@ -133,6 +144,7 @@ Start with [the firmware research guide](docs/FIRMWARE-RESEARCH.md), open a [res
 
 ## Research references and acknowledgements
 
+- Thanks to [@ad-walker](https://github.com/ad-walker) for the [V107 hardware observations](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) and [loader analysis and proposed write order](https://github.com/Golps/MacOS-Spectrum-Updater/issues/4). These informed the FW2 diagnostics and [offline checks](docs/VALIDATION.md#blank-fw2-and-interrupted-updates). The write order is unchanged.
 - [niklas389/dough-monitor-tools](https://github.com/niklas389/dough-monitor-tools): MStar ISP, flash/image analysis, and Spectrum-specific observations.
 - [fwupd VIA plugin](https://github.com/fwupd/fwupd/tree/main/plugins/vli): VIA USB control protocol, VL822 headers, and VL103 shared-SPI layout references.
 - [innoextract](https://github.com/dscharrer/innoextract): Inno installer stream-format references.

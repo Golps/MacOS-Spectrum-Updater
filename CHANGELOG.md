@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Explain the need for uninterrupted power and USB and the limits of recovery after an unexpected interruption.
+
+- Explain matching all-`0xFF` scaler reads and recheck the scaler signature before reporting a possibly empty FW2 slot. Installation and restore stay blocked.
+- Include the original register value, attempt number and elapsed time in flash-access diagnostics.
+- Add offline tests based on [@ad-walker’s V107 report](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) and [loader research](https://github.com/Golps/MacOS-Spectrum-Updater/issues/4).
+
 ## 1.0.1 — build 16
 
 - Apply the installed-model and stock-target policy to both scaler CLI modes and backup restoration.

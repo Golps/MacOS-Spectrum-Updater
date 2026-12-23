@@ -40,6 +40,12 @@ The engine backs up the entire supported shared USB SPI flash before writing a s
 
 Factory/recovery partitions are preserved by the component planner, but power-loss fallback behavior is not certified on physical monitors by the offline tests. Do not describe the retained factory payload as a guarantee that a failed update will recover itself.
 
+## If power or USB is lost
+
+Updates assume uninterrupted power to both devices and a stable USB data connection. An unexpected interruption during a write can leave a partially programmed image. We do not know whether the monitor will boot from factory firmware, retry the incomplete image or fail to start. Preserving the factory region cannot guarantee automatic recovery.
+
+If the updater is still running, let it finish handling the error. Save the diagnostic log, receipt and any private backup. When normal operation returns, check the monitor’s Information menu and USB hub before considering another update. If the display or USB connection fails to return, seek model-specific service advice. Do not force another write or send a raw dump to a public issue.
+
 ## If an operation fails
 
 ### Before erase/programming

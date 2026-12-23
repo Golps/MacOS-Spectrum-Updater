@@ -83,7 +83,20 @@ int main(int argc,char **argv){
         if(sp_read(&s,SP_BASE,saved,size,progress,NULL)||sp_read(&s,SP_BASE,second,size,progress,NULL)){fprintf(stderr,"%s\n",s.error);free(second);goto free_backup;}
         if(memcmp(saved,second,size)){fprintf(stderr,"Independent FW2 reads differ; nothing erased.\n");free(second);goto free_backup;}free(second);
         sp_image installed={0};bool current_valid=current_image(saved,&installed,err,sizeof err)==0;
-        if(!current_valid){fprintf(stderr,"Current FW2 validation failed: %s\n",err);goto free_backup;}
+        if(!current_valid){
+            if(sp_fw2_all_ff(saved,size)){
+                /* A stuck read path can return two identical all-ones windows.
+                   Repeat the entry probe as a control, never as authorization. */
+                if(sp_check_scaler_signature(&s)){
+                    fprintf(stderr,"FW2 read check failed. Both 4 MiB reads returned only 0xFF. Scaler signature recheck failed: %s No backup saved. Nothing erased.\n",s.error);
+                }else{
+                    fprintf(stderr,"FW2 appears blank. Both 4 MiB reads returned only 0xFF. The update slot may be unused or unreadable. No backup saved. Nothing erased.\n");
+                }
+            }else{
+                fprintf(stderr,"Current FW2 validation failed: %s\n",err);
+            }
+            goto free_backup;
+        }
         if((flash||restore||auto_model)&&!sp_known_model(installed.sha256,model)){fprintf(stderr,"Automatic model identification could not recognize the installed firmware as a known compatible IPS release. Nothing erased. Keep the current firmware and retain this log.\n");goto free_backup;}
         if((flash||restore)&&sp_label_confirmation_required(installed.sha256,target_info.sha256)&&(!label_confirm||strcmp(label_confirm,model))){
             fprintf(stderr,"The installed scaler image is shared across multiple physical model profiles. Confirm the model printed on the monitor label with --label-confirm %s before this model-specific write. Nothing erased.\n",model);

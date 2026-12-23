@@ -54,9 +54,17 @@ int sp_validate_image(const uint8_t *d,size_t n,sp_image *o,char *e,size_t z){
     for(unsigned i=0;i<sizeof known/sizeof known[0];i++)if(!strcmp(o->sha256,known[i].hash))o->stock=known[i].name;
     return 0;
 }
+/* A diagnostic observation only. An erased footer alone says nothing about
+   the rest of FW2, and all-ones reads can also indicate a transport fault. */
+bool sp_fw2_all_ff(const uint8_t *d,size_t n){
+    if(!d||n!=SP_LIMIT-SP_BASE)return false;
+    for(size_t i=0;i<n;i++)if(d[i]!=0xff)return false;
+    return true;
+}
 int sp_validate_backup(const uint8_t *d,size_t n,sp_image *o,char *e,size_t z){
     if(n!=SP_LIMIT-SP_BASE)return bad(e,z,"Full FW2 backup must be exactly 4 MiB.");
     uint32_t footer=le32(d+0x10020);
+    if(footer==UINT32_MAX&&sp_fw2_all_ff(d,n))return bad(e,z,"Invalid FW2 backup: contains only 0xFF. No restorable image.");
     if(footer>n-4||footer<0x33880)return bad(e,z,"Backup's embedded firmware footer is invalid.");
     if(sp_validate_image(d,(size_t)footer+4,o,e,z))return -1;
     /* Preserve the container length in bytes; SHA identifies the complete raw

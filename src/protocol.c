@@ -71,10 +71,18 @@ int sp_read(sp_session *s,uint32_t address,uint8_t *out,size_t n,sp_progress pro
     if(!n||address>=SP_LIMIT||n>SP_LIMIT-address)return fail(s,"Invalid SPI read interval.");
     uint8_t page[SP_PAGE];for(size_t i=0;i<n;i+=SP_PAGE){size_t take=n-i<SP_PAGE?n-i:SP_PAGE;if(read_page(s,address+(uint32_t)i,page))return -1;memcpy(out+i,page,take);if(progress&&((i%SP_BLOCK)==0||i+take==n))progress(context,"Reading",(uint32_t)(i+take),(uint32_t)n);}return 0;
 }
+int sp_check_scaler_signature(sp_session *s){
+    uint8_t page[SP_PAGE];
+    if(read_page(s,0xff00,page))return -1;
+    if(memcmp(page,"MST9U4",6))return fail(s,"Connected scaler lacks required MST9U4 signature.");
+    return 0;
+}
 int sp_begin(sp_session *s){
+    s->begin_ms=s->io.clock_ms(s->io.context);
     s->error[0]=0;for(unsigned i=0;i<2;i++){uint8_t reg=(uint8_t)(0xa0+i),v;if(gpio_read(s,reg,&v))return -1;s->pins[i]=v;s->pins_saved[i]=true;if(gpio_write(s,reg,(uint8_t)(v|4))||gpio_read(s,reg,&v))return -1;if(v!=(uint8_t)(s->pins[i]|4))return fail(s,"Hub GPIO did not read back correctly.");}
     s->io.sleep_ms(s->io.context,200);const uint8_t enter[]={0x92,'M','S','T','A','R'};s->isp_attempted=true;if(send(s,enter,sizeof enter))return -1;s->io.sleep_ms(s->io.context,50);
-    uint8_t page[SP_PAGE];if(read_page(s,0xff00,page))return -1;if(memcmp(page,"MST9U4",6))return fail(s,"Connected scaler lacks required MST9U4 signature.");return identify(s);
+    if(sp_check_scaler_signature(s))return -1;
+    return identify(s);
 }
 int sp_finish(sp_session *s){
     bool write_session=s->flash_ready;
@@ -97,7 +105,7 @@ int sp_finish(sp_session *s){
  * 0426 is a setup command, not the final flash-enable proof. Its reread is
  * diagnostic; the vendor compares only the later four-byte flash-access reg.
  * Keep strict transport checks and do not guess that 0426 is a stable latch. */
-static int flash_setup_attempt(sp_session *s){
+static int flash_setup_attempt(sp_session *s,unsigned attempt){
     if(debug_enter(s)||step_enter(s)||initial_debug_mode(s))return -1;
     uint8_t a,b,v;
     if(reg_read(s,0x042a,&a)||reg_read(s,0x0428,&b)||reg_read(s,0x0426,&v))return -1;
@@ -111,9 +119,13 @@ static int flash_setup_attempt(sp_session *s){
     for(unsigned i=0;i<sizeof cmds;i++)if(debug_byte(s,cmds[i]))return -1;
     if(reg4_read(s,&v))return -1;
     if(!s->reg4_saved){s->reg4=v;s->reg4_saved=true;}
+    uint8_t before=v;
     requested=(uint8_t)(v|0x80);
     if(reg4_write(s,requested)||reg4_read(s,&v))return -1;
-    fprintf(stdout,"Flash-access enable: requested=%02X observed=%02X.\n",requested,v);fflush(stdout);
+    uint64_t elapsed=s->io.clock_ms(s->io.context)-s->begin_ms;
+    fprintf(stdout,"Flash-access enable: requested=%02X observed=%02X. Before=%02X attempt=%u elapsed=%llu ms since ISP preflight began.\n",
+            requested,v,before,attempt,(unsigned long long)elapsed);
+    fflush(stdout);
     if(v!=requested){snprintf(s->error,sizeof s->error,"Flash-access enable mismatch: requested %02X, observed %02X. Nothing erased.",requested,v);return 1;}
     return 0;
 }
@@ -124,7 +136,7 @@ int sp_flash_setup(sp_session *s){
     /* Vendor retries the setup at most five times. Retry only a successfully
        transferred final-register mismatch, never a failed/short USB command. */
     for(unsigned attempt=0;attempt<5;attempt++){
-        result=flash_setup_attempt(s);
+        result=flash_setup_attempt(s,attempt+1);
         if(result<=0)break;
     }
     if(result)return -1;

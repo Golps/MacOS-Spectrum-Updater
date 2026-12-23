@@ -7,6 +7,8 @@ sh test-managed.sh
 sh test-ui.sh
 sh test-usb.sh
 "$task_python" tests/test_images.py
+"$task_python" tests/test_fw2_selection.py --beta03
+"$task_python" tests/test_beta03_loader.py
 xcrun clang -std=c11 -g -O1 -Wall -Wextra -Werror -Wno-deprecated-declarations \
   -fsanitize=address,undefined tests/test_protocol.c src/protocol.c src/image.c src/files.c \
   -lz -o build/test-protocol

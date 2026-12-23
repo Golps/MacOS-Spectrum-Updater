@@ -59,7 +59,7 @@ enum UpdateReview {
             evidence = "Tested offline. A physical scaler update on this model has yet to be confirmed."
         }
         let operation = restoring ? "restore the saved scaler backup" : "install this component"
-        return "\(model)\(connection)\n\(firmware)\n\n\(evidence)\n\nThe updater will check compatibility, save a verified backup, then \(operation) and verify it. Keep monitor power and USB connected until it finishes."
+        return "\(model)\(connection)\n\(firmware)\n\n\(evidence)\n\nThe updater will check compatibility, save a verified backup, then \(operation) and verify it. Keep power and USB connected until it finishes. A power loss can prevent startup. Automatic recovery is unknown."
     }
 }
 
@@ -68,6 +68,21 @@ enum UpdateReview {
 struct FailureNotice {
     let title: String
     let advice: String
+
+    static func fw2ReadExplanation(_ output: String) -> String? {
+        for line in output.split(separator: "\n") {
+            if line.hasPrefix("FW2 appears blank.") {
+                return "Both reads of the update slot (FW2) returned only 0xFF. It may be unused or unreadable."
+            }
+            if line.hasPrefix("FW2 read check failed.") {
+                return "Both reads returned only 0xFF and the scaler signature check failed. Check the direct USB connection."
+            }
+            if line.hasPrefix("Current FW2 validation failed:") {
+                return "The update slot (FW2) contains data that failed validation. Keep the diagnostic log."
+            }
+        }
+        return nil
+    }
 
     static func describe(_ operation: FailedOperation, output: String) -> Self {
         switch operation {
@@ -90,6 +105,10 @@ struct FailureNotice {
         }
         if reported("Erasing ") || reported("Checking erase ") || reported("Programming ") || output.contains("did not erase completely") || output.contains("blank check failed") {
             return Self(title: "Writing stopped", advice: "Firmware may be incomplete. Keep the backup and log. Review recovery guidance before retrying.")
+        }
+        if fw2ReadExplanation(output) != nil {
+            let advice = cleanupFailed ? "Nothing erased. Cleanup failed. Keep the log." : "No backup saved. Nothing erased."
+            return Self(title: "Stopped before writing", advice: advice)
         }
         if output.localizedCaseInsensitiveContains("nothing erased.") || output.contains("Nothing sent.") ||
             reported("Current FW2 validation failed") || reported("Installed scaler is not a known compatible") ||

@@ -29,6 +29,7 @@ import Foundation
         precondition(!anonymous.matches(device("5", ""), uniqueSerial: false, hasSnapshot: true))
         let d03 = UpdateReview.message(model: "ES07D03", port: nil, firmware: "Scaler · V108", component: .scaler)
         precondition(d03.contains("one ES07D03") && !d03.contains("USB port"))
+        precondition(d03.contains("A power loss can prevent startup") && d03.contains("Automatic recovery is unknown"))
         let hub = UpdateReview.message(model: "ES07D02", port: "fixture-b", firmware: "USB hub 06A4", component: .hub)
         precondition(hub.contains("ES07D02 · USB port fixture-b") && hub.contains("USB hub 06A4") && hub.contains("simulation only"))
         let restore = UpdateReview.message(model: "ES07E30", port: nil, firmware: "V108", component: .scaler, restoring: true)
@@ -50,6 +51,25 @@ import Foundation
         for (operation, output, expected) in failures {
             precondition(FailureNotice.describe(operation, output: output).title == expected)
         }
+        let fw2Cases = [
+            ("FW2 appears blank. Both 4 MiB reads returned only 0xFF.", "unused or unreadable"),
+            ("FW2 read check failed. Scaler signature recheck failed.", "signature check failed"),
+            ("Current FW2 validation failed: Current FW2 footer invalid", "failed validation")
+        ]
+        for (prefix, explanation) in fw2Cases {
+            let output = "Reading 4194304/4194304\n" + prefix + " No backup saved. Nothing erased.\nISP session ended."
+            precondition(FailureNotice.fw2ReadExplanation(output)?.contains(explanation) == true)
+            for operation in [FailedOperation.install, .restore] {
+                let notice = FailureNotice.describe(operation, output: output)
+                precondition(notice.title == "Stopped before writing")
+                precondition(notice.advice.contains("No backup saved"))
+                let cleanup = FailureNotice.describe(operation, output: output + "\nSession cleanup errors: 1.")
+                precondition(cleanup.advice.contains("Cleanup failed"))
+            }
+        }
+        precondition(FailureNotice.fw2ReadExplanation("Independent FW2 reads differ; nothing erased.") == nil)
+        precondition(FailureNotice.fw2ReadExplanation("Image: /tmp/FW2 appears blank.bin") == nil)
+        precondition(FailureNotice.fw2ReadExplanation("Automatic model identification could not recognize") == nil)
         print("Confirmation and failure-phase checks passed.")
         print("Failure actions, power-cycle gates and comparison identity checks passed.")
     }

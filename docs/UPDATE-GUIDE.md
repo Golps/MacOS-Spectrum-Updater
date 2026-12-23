@@ -13,6 +13,8 @@ This guide covers the **stock updater**, version 1.0.1, build 16. It does not de
 - A direct USB upstream **data** connection. A video-only HDMI/DisplayPort cable cannot carry the updater's USB commands.
 - Time to leave the operation uninterrupted and complete the power-cycle instructions.
 
+**Unexpected power or USB loss can leave the monitor unable to boot.** Automatic recovery is unknown. Start only when the Mac and monitor can stay powered and the USB connection is stable. [Read the interruption guidance](RECOVERY.md#if-power-or-usb-is-lost).
+
 For hub/PD, prefer USB-B for data and HDMI/DisplayPort for video, and disconnect USB storage and accessories downstream of the monitor. Keep the monitor's DC power connected throughout writing.
 
 ## 1. Download and open the app

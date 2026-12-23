@@ -77,6 +77,32 @@ int main(int argc,char **argv){CHECK(argc==2);uint8_t *image=NULL;size_t n=0;cha
     uint8_t *entry=malformed+0x32080+14;uint32_t tiny=(uint32_t)n-8;entry[2]=(uint8_t)(tiny>>24);entry[3]=(uint8_t)(tiny>>16);entry[4]=(uint8_t)(tiny>>8);entry[5]=(uint8_t)tiny;entry[6]=entry[7]=entry[8]=0;entry[9]=4;entry[10]=4;malformed[tiny]=3;malformed[tiny+1]=0;uint16_t crc=sp_crc16(malformed+tiny,2);malformed[tiny+2]=(uint8_t)(crc>>8);malformed[tiny+3]=(uint8_t)crc;
     CHECK(sp_validate_image(malformed,n,&info,err,sizeof err)<0);CHECK(strstr(err,"compressed component"));free(malformed);
     mock m;sp_session s;setup(&m,&s,image,n);CHECK(sp_begin(&s)==0);uint8_t sample[257];CHECK(sp_read(&s,SP_BASE+5,sample,sizeof sample,NULL,NULL)==0);CHECK(!memcmp(sample,image+5,sizeof sample));CHECK(sp_read(&s,SP_LIMIT-1,sample,2,NULL,NULL)<0);CHECK(sp_read(&s,SP_BASE,sample,0,NULL,NULL)<0);cleanup_check(&m,&s);
+    /* No all-ones read, even when repeated, authorizes a write or restore. */
+    setup(&m,&s,image,n);
+    CHECK(sp_begin(&s)==0);
+    uint8_t *empty=m.flash+SP_BASE;
+    const size_t window=SP_LIMIT-SP_BASE;
+    memset(empty,0xff,window);
+    CHECK(sp_fw2_all_ff(empty,window));
+    CHECK(!sp_fw2_all_ff(empty,window-1)&&!sp_fw2_all_ff(NULL,window));
+    CHECK(sp_check_scaler_signature(&s)==0);
+    CHECK(!m.debug_count&&!m.erases&&!m.pages&&!s.flash_ready);
+    CHECK(sp_validate_backup(empty,window,&info,err,sizeof err)<0&&strstr(err,"only 0xFF"));
+    CHECK(sp_program(&s,image,n,empty,window,NULL,NULL)<0&&strstr(s.error,"only 0xFF"));
+    CHECK(sp_restore(&s,empty,window,NULL,NULL)<0&&strstr(s.error,"only 0xFF"));
+    empty[window-1]=0;
+    CHECK(!sp_fw2_all_ff(empty,window));
+    CHECK(sp_validate_backup(empty,window,&info,err,sizeof err)<0&&strstr(err,"footer"));
+    m.flash[0xff00]=0xff;
+    CHECK(sp_check_scaler_signature(&s)<0);
+    CHECK(!m.debug_count&&!m.erases&&!m.pages&&!s.flash_ready);
+    cleanup_check(&m,&s);
+    setup(&m,&s,image,n);
+    CHECK(sp_begin(&s)==0);
+    m.fail_at=m.calls+3;m.short_reply=true;
+    CHECK(sp_check_scaler_signature(&s)<0&&strstr(s.error,"expected 32 bytes"));
+    CHECK(!m.debug_count&&!m.erases&&!m.pages&&!s.flash_ready);
+    cleanup_check(&m,&s);
     /* Fail every transfer around GPIO/ISP setup. Rollback is attempted even if
        the failed write might actually have reached the bridge. */
     setup(&m,&s,image,n);CHECK(sp_begin(&s)==0);unsigned begin_calls=m.calls;cleanup_check(&m,&s);
@@ -147,6 +173,14 @@ int main(int argc,char **argv){CHECK(argc==2);uint8_t *image=NULL;size_t n=0;cha
     CHECK(sp_begin(&s)==0);CHECK(sp_flash_setup(&s)<0);
     CHECK(!s.flash_ready&&!m.erases&&!m.pages&&m.enable_reads==10);
     CHECK(strstr(s.error,"Flash-access enable mismatch"));cleanup_check(&m,&s);
+    /* Issue #3: a zero register that stays zero must still stop. */
+    setup(&m,&s,image,n);m.reg4=0;m.blocked_enable=true;
+    CHECK(sp_begin(&s)==0);m.ms+=126000;
+    CHECK(sp_flash_setup(&s)<0&&m.enable_reads==10);
+    CHECK(strstr(s.error,"requested 80, observed 00"));
+    CHECK(!s.flash_ready&&!m.erases&&!m.pages);
+    cleanup_check(&m,&s);
+    CHECK(m.reg4==0&&m.reg426==0x22);
     setup(&m,&s,image,n);m.enable_failures=2;
     CHECK(sp_begin(&s)==0);CHECK(sp_flash_setup(&s)==0);
     CHECK(s.flash_ready&&m.enable_reads==6&&!s.error[0]);
