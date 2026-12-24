@@ -33,6 +33,13 @@ for name in ('v105', 'v106', 'v108', 'beta03', 'dc9-v101', 'd02-v101', 'd02-beta
     result = subprocess.run([str(cli), 'inspect', str(path)], text=True, capture_output=True)
     assert result.returncode == 0, result.stderr
     reports.append({'name': name, 'accepted': True, 'output': result.stdout})
+    # The safe erase order and the custom-firmware rule rest on these facts.
+    loader = hashlib.sha256(data[:0x10000]).hexdigest()
+    main_end = int.from_bytes(data[0x1000c:0x10010], 'little')
+    print(f"{name}: loader {loader}, first bytes nonzero {any(data[:3])}, "
+          f"header {hashlib.sha256(data[0x10000:0x10014] + data[0x10018:0x10080]).hexdigest()}, "
+          f"table {hashlib.sha256(data[0x32080:0x33880]).hexdigest()}, "
+          f"components {hashlib.sha256(data[main_end:-4]).hexdigest()}")
     # Reject corruptions in boot data, compressed data, table and CRC footer.
     for offset in (0, 0xff00, 0x10000, 0x32080, 0x33880, len(data)-1):
         bad = bytearray(data)
