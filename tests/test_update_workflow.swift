@@ -81,10 +81,10 @@ import Foundation
         precondition(FactoryStep.warning.contains("starts the write automatically"))
         var factory = FactoryStep.reading
         let prompts: [(String, FactoryStep)] = [
-            ("V107 cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt.", .disconnect),
-            ("V107 cycle: keep monitor DC disconnected for 10 seconds.", .hold),
-            ("V107 cycle: reconnect monitor DC now. Keep power and USB connected until finished.", .reconnect),
-            ("V107 bridge detected. Keep power and USB connected.", .checking),
+            ("Power cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt.", .disconnect),
+            ("Power cycle: keep monitor DC disconnected for 10 seconds.", .hold),
+            ("Power cycle: reconnect monitor DC now. Keep power and USB connected until finished.", .reconnect),
+            ("Monitor detected again. Keep power and USB connected.", .checking),
             ("Programming 0/1344628", .writing)
         ]
         factory.consume(prompts[2].0)

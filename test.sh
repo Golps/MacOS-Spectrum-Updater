@@ -23,3 +23,19 @@ build/test-first-update build/fixtures/beta03.bin > build/first-update-test-log.
     exit 1
 }
 tail -n 1 build/first-update-test-log.txt
+xcrun clang -std=c11 -g -O1 -Wall -Wextra -Werror -Wno-deprecated-declarations \
+  -fsanitize=address,undefined tests/test_write_session.c src/protocol.c src/files.c \
+  -lz -o build/test-write-session
+# The three groups share nothing, so they run at the same time.
+write_session_jobs=""
+for group in power cable cli; do
+    build/test-write-session build/fixtures/beta03.bin "$group" > "build/write-session-$group-log.txt" 2>&1 &
+    write_session_jobs="$write_session_jobs $!:$group"
+done
+for job in $write_session_jobs; do
+    wait "${job%%:*}" || {
+        tail -n 50 "build/write-session-${job#*:}-log.txt"
+        exit 1
+    }
+    tail -n 1 "build/write-session-${job#*:}-log.txt"
+done

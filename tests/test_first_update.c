@@ -15,6 +15,11 @@ static char test_pin[65];
 #include "../src/image.c"
 #undef le32
 #include "../src/first-update.c"
+#define tell write_session_tell
+#define fail write_session_fail
+#include "../src/write-session.c"
+#undef tell
+#undef fail
 #define main factory_cli
 #include "../src/main.c"
 #undef main
@@ -28,11 +33,12 @@ enum scenario {
     BAD_SNAPSHOT, EDIT_RECEIPT, OPEN_SNAPSHOT, LOST_ACCESS, JUST_BEFORE_WREN, LATE_DATA, LATE_PROTECT, SHORT_HEADER, BAD_HEADER, BAD_HEADER_READ,
     LOST_AFTER_HEADER, BAD_SECOND, BAD_TAIL, BAD_FACTORY, VERIFY_SHORT, LOST_RESTORE, LAST_CLEANUP,
     /* Everything from here on must finish successfully. */
-    PLACEHOLDER, KNOWN_16M, BLINK, LATE_CANCEL, RESUME, RESUME_HEADER,
+    PLACEHOLDER, KNOWN_16M, WINBOND, BLINK, LATE_CANCEL, RESUME, RESUME_HEADER, HUB_RESTART,
     COUNT
 };
 static enum scenario fault;
 static mock device;
+static bool device_open;
 static unsigned probes,opens,closes,latches,wren_count,commands,full_passes;
 static bool seen[SP_BASE/SP_PAGE],header_read,corrupted;
 static uint64_t closed_ms;
@@ -53,6 +59,11 @@ static void make_factory(const uint8_t *image){
     reference[SP_BASE-1]=0x39;outer(reference);
 }
 
+int sp_macos_describe(uint64_t id,sp_bridge *out){(void)id;(void)out;CHECK(false);return 0;}
+int sp_macos_find_again(const sp_bridge *known,sp_bridge *out){
+    CHECK(closes&&known->location==0x120011&&known->product[0]);
+    *out=*known;out->registry=fault==BLINK?3:opens+1;return 1;
+}
 int sp_macos_list(void){CHECK(false);return -1;}
 int sp_vli_cli(int argc,char **argv){(void)argc;(void)argv;return -1;}
 uint32_t sp_macos_keep_awake(char *e,size_t z){(void)e;(void)z;return 1;}
@@ -88,14 +99,14 @@ static ssize_t trace(void *ctx,uint8_t type,uint8_t req,uint16_t v,uint16_t inde
     if(fault==LOST_RESTORE&&req==0xb2&&n==7&&b[0]==0xb2&&b[5]==0xd7&&b[6]==0x70)
         return n; /* reported success, but the hardware did not restore the bit */
     if(req==0xb2&&n==7&&b[0]==0xb2&&b[5]==0xd7&&(b[6]&0x80)){
-        CHECK(opens==2&&full_passes==2&&m->ms-closed_ms>=10400);
+        CHECK(opens>=2&&full_passes==2&&m->ms-closed_ms>=10400);
         latches++;
     }
     if((req==0xb2||req==0xb7)&&n>=3&&b[0]==0x92&&b[1]==0x10){
         CHECK(b[2]!=0xd8&&b[2]!=0x01);
         if(b[2]==3){
             uint32_t a=address(b);
-            if(a==0&&opens==2){
+            if(a==0&&opens>=2){
                 CHECK(latches==1);
                 if(m->pages){
                     if(fault==VERIFY_SHORT)return n-1;
@@ -116,7 +127,7 @@ static ssize_t trace(void *ctx,uint8_t type,uint8_t req,uint16_t v,uint16_t inde
             }
         }
         if(b[2]==6){
-            CHECK(opens==2&&full_passes==3&&latches==1);
+            CHECK(opens>=2&&full_passes==3&&latches==1);
             if(wren_count)CHECK(header_read);
             wren_count++;
         }
@@ -149,16 +160,16 @@ static ssize_t trace(void *ctx,uint8_t type,uint8_t req,uint16_t v,uint16_t inde
 }
 
 int sp_macos_open(uint64_t id,sp_macos *native,sp_transport *io,char *e,size_t z){
-    CHECK(id==(opens&&fault==BLINK?3:opens+1)&&opens<2);
+    CHECK(id==(opens&&fault==BLINK?3:opens+1)&&opens<(fault==HUB_RESTART?3:2));
     if(opens){
-        CHECK(closes==1&&full_passes==2&&!latches&&!wren_count);
+        CHECK(closes==opens&&full_passes==2&&!latches&&!wren_count);
         uint8_t *raw=NULL;size_t count=0;
         CHECK(!sp_load(snapshot,&raw,&count,SP_LIMIT,e,z));
         CHECK(count==SP_LIMIT&&!memcmp(raw,starting,SP_LIMIT));free(raw);
         CHECK(!sp_load(receipt,&raw,&count,1024,e,z));
         char text[1025];memcpy(text,raw,count);text[count]=0;free(raw);
         CHECK(strstr(text,"\"restorable\":false")&&strstr(text,test_pin)&&!strstr(text,"TEST-42"));
-        CHECK(strstr(text,fault==KNOWN_16M?"C22018":"C22017"));
+        CHECK(strstr(text,fault==KNOWN_16M?"C22018":fault==WINBOND?"EF4018":"C22017"));
         if(fault==OPEN_FAIL){snprintf(e,z,"Simulated open failure.");return -1;}
         if(fault==BAD_SNAPSHOT||fault==EDIT_RECEIPT){
             FILE *f=fopen(fault==BAD_SNAPSHOT?snapshot:receipt,"r+b");CHECK(f);
@@ -175,10 +186,14 @@ int sp_macos_open(uint64_t id,sp_macos *native,sp_transport *io,char *e,size_t z
         if(fault==CHANGED_FACTORY)device.flash[SP_BASE-1]^=1;
         if(fault==CHANGED_FW2)device.flash[SP_LIMIT-1]=0;
     }
-    opens++;native->registry=id;*io=(sp_transport){&device,trace,now,sleep_ms};return 0;
+    CHECK(!device_open);device_open=true;opens++;native->registry=id;*io=(sp_transport){&device,trace,now,sleep_ms};return 0;
 }
 void sp_macos_close(sp_macos *native){
-    CHECK(native->registry==(fault==BLINK&&opens==2?3:opens));closes++;closed_ms=device.ms;
+    if(!device_open)return; /* like the real one after a failed open */
+    device_open=false;
+    CHECK(native->registry==(fault==BLINK&&opens==2?3:opens));
+    /* The first try after the power cycle finds a hub that restarts again. */
+    device.fail_at=fault==HUB_RESTART&&opens==1?device.calls+5:0;if(!closes++)closed_ms=device.ms;
 }
 
 static unsigned test_cli_arguments(char **args){
@@ -204,6 +219,7 @@ static void run_case(char **args,const uint8_t *image,size_t n){
     CHECK(strcmp(test_pin,reported_pin));
     if(fault==BAD_CHIP)device.jedec[0]=0xef;
     if(fault==KNOWN_16M)device.jedec[2]=0x18;
+    if(fault==WINBOND)memcpy(device.jedec,(uint8_t[]){0xef,0x40,0x18},3);
     if(fault==WRONG_PIN)strcpy(test_pin,reported_pin);
     if(fault==BAD_FOOTER)put_le(device.flash+0x10020,UINT32_MAX);
     if(fault==BAD_OUTER)device.flash[0x14000]^=1;

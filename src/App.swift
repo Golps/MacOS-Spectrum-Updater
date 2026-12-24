@@ -699,7 +699,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func failureExplanation(_ output: String) -> String {
-        if output.contains("First update cancelled.") {
+        if output.contains("Power cycle cancelled.") {
             return "You cancelled. This run wrote nothing. Reconnect monitor power if it is still unplugged."
         }
         if output.contains("V107 reconnect stopped.") {

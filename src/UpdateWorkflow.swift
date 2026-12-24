@@ -100,12 +100,12 @@ enum FactoryStep: CaseIterable {
 
     mutating func consume(_ line: String) {
         switch (self, line) {
-        case (.reading, "V107 cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt."): self = .disconnect
+        case (.reading, "Power cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt."): self = .disconnect
         // The monitor's hub can reset by itself, so the engine may ask again.
-        case (.hold, "V107 cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt."): self = .disconnect
-        case (.disconnect, "V107 cycle: keep monitor DC disconnected for 10 seconds."): self = .hold
-        case (.hold, "V107 cycle: reconnect monitor DC now. Keep power and USB connected until finished."): self = .reconnect
-        case (.reconnect, "V107 bridge detected. Keep power and USB connected."): self = .checking
+        case (.hold, "Power cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt."): self = .disconnect
+        case (.disconnect, "Power cycle: keep monitor DC disconnected for 10 seconds."): self = .hold
+        case (.hold, "Power cycle: reconnect monitor DC now. Keep power and USB connected until finished."): self = .reconnect
+        case (.reconnect, "Monitor detected again. Keep power and USB connected."): self = .checking
         case (.checking, _) where line.hasPrefix("Programming "): self = .writing
         default: break
         }

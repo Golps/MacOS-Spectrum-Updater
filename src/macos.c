@@ -16,7 +16,9 @@ int sp_macos_list(void){
     while((s=IOIteratorNext(it))){if(target(s)){uint64_t id=0;IORegistryEntryGetRegistryEntryID(s,&id);char product[256],serial[256];text_property(s,"USB Product Name",product,sizeof product);text_property(s,"USB Serial Number",serial,sizeof serial);if(comma)printf(",");comma=true;printf("{\"registry_id\":\"%llu\",\"location_id\":\"%08x\",\"vid\":\"2109\",\"pid\":\"8886\",\"product\":",(unsigned long long)id,number(s,"locationID"));json_string(product);printf(",\"serial\":");json_string(serial);printf("}");}IOObjectRelease(s);}IOObjectRelease(it);printf("]\n");return 0;
 }
 static ssize_t transfer(void *context,uint8_t type,uint8_t request,uint16_t value,uint16_t index,void *data,uint16_t n,uint32_t ms){
-    sp_macos *m=context;IOUSBDevRequestTO r={0};r.bmRequestType=type;r.bRequest=request;r.wValue=value;r.wIndex=index;r.wLength=n;r.pData=data;r.noDataTimeout=ms;r.completionTimeout=ms;
+    sp_macos *m=context;IOUSBDevRequestTO r={0};
+    if(!m->usb)return -1; /* closed while waiting for a reconnect */
+    r.bmRequestType=type;r.bRequest=request;r.wValue=value;r.wIndex=index;r.wLength=n;r.pData=data;r.noDataTimeout=ms;r.completionTimeout=ms;
     IOReturn result=(*m->usb)->DeviceRequestTO(m->usb,&r);if(result!=kIOReturnSuccess){fprintf(stderr,"IOKit USB failure 0x%08x on request %02x\n",(unsigned)result,request);return -1;}return (ssize_t)r.wLenDone;
 }
 static uint64_t now(void *context){(void)context;struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+(uint64_t)t.tv_nsec/1000000;}
@@ -30,10 +32,17 @@ static int open_role(uint64_t requested,uint16_t expected_pid,sp_macos *m,sp_tra
     HRESULT hr=(*plugin)->QueryInterface(plugin,CFUUIDGetUUIDBytes(kIOUSBDeviceInterfaceID500),(LPVOID *)&m->usb);(*plugin)->Release(plugin);
     if(hr||!m->usb){snprintf(err,z,"IOKit USB device interface unavailable.");return -1;}
     UInt16 vid=0,pid=0;(*m->usb)->GetDeviceVendor(m->usb,&vid);(*m->usb)->GetDeviceProduct(m->usb,&pid);if(vid!=0x2109||pid!=expected_pid){(*m->usb)->Release(m->usb);m->usb=NULL;snprintf(err,z,"USB identity changed.");return -1;}
-    r=(*m->usb)->USBDeviceOpen(m->usb);if(r){(*m->usb)->Release(m->usb);m->usb=NULL;snprintf(err,z,"Cannot open VIA bridge (0x%08x). Check cable, selected hub source, and macOS USB permissions. The app never seizes the device.",(unsigned)r);return -1;}
+    r=(*m->usb)->USBDeviceOpen(m->usb);
+    /* macOS itself keeps every USB hub open, so an exclusive open of the hub
+       always fails. Control requests do not need one: libusb continues the
+       same way, and mxfh updated a monitor's PD firmware through it. The hub
+       identity check and complete reads still come before any write. */
+    if(r==kIOReturnExclusiveAccess&&expected_pid==0x2822)r=kIOReturnSuccess;
+    else m->opened=!r;
+    if(r){(*m->usb)->Release(m->usb);m->usb=NULL;snprintf(err,z,"Cannot open VIA bridge (0x%08x). Check cable, selected hub source, and macOS USB permissions. The app never seizes the device.",(unsigned)r);return -1;}
     m->registry=requested;*t=(sp_transport){m,transfer,now,sleep_ms};return 0;
 }
-void sp_macos_close(sp_macos *m){if(m->usb){(*m->usb)->USBDeviceClose(m->usb);(*m->usb)->Release(m->usb);m->usb=NULL;}}
+void sp_macos_close(sp_macos *m){if(m->usb){if(m->opened)(*m->usb)->USBDeviceClose(m->usb);m->opened=false;(*m->usb)->Release(m->usb);m->usb=NULL;}}
 
 int sp_macos_open(uint64_t requested,sp_macos *m,sp_transport *t,char *err,size_t z){return open_role(requested,0x8886,m,t,err,z);}
 /* Consumes the caller's reference to the bridge on every path. */
@@ -52,6 +61,52 @@ static uint64_t take_direct_hub(io_service_t bridge){
     }
     if(child)IOObjectRelease(child);
     return hub;
+}
+
+static void describe(io_service_t bridge,sp_bridge *out){
+    memset(out,0,sizeof *out);
+    IORegistryEntryGetRegistryEntryID(bridge,&out->registry);
+    out->location=number(bridge,"locationID");
+    text_property(bridge,"USB Product Name",out->product,sizeof out->product);
+    text_property(bridge,"USB Serial Number",out->serial,sizeof out->serial);
+}
+int sp_macos_describe(uint64_t requested,sp_bridge *out){
+    io_iterator_t it=iterator();io_service_t service=0;int found=0;
+    if(!it)return 0;
+    while((service=IOIteratorNext(it))){
+        uint64_t id=0;IORegistryEntryGetRegistryEntryID(service,&id);
+        if(!found&&id==requested&&target(service)){describe(service,out);found=1;}
+        IOObjectRelease(service);
+    }
+    IOObjectRelease(it);
+    return found;
+}
+int sp_macos_find_again(const sp_bridge *known,sp_bridge *out){
+    io_iterator_t it=iterator();io_service_t service=0;int found=0;
+    if(!it)return 0;
+    while((service=IOIteratorNext(it))){
+        sp_bridge seen;
+        if(target(service)){
+            describe(service,&seen);
+            if(seen.registry&&seen.location==known->location&&!strcmp(seen.product,known->product)&&!strcmp(seen.serial,known->serial)){*out=seen;found++;}
+        }
+        IOObjectRelease(service);
+    }
+    bool valid=IOIteratorIsValid(it);
+    IOObjectRelease(it);
+    return valid&&found==1;
+}
+/* A Mac running with its lid closed goes to sleep as soon as its last display
+ * goes dark, whatever sleep assertions are held. The monitor goes dark during
+ * maintenance, so that would stop the USB session in the middle of a write. */
+bool sp_macos_lid_closed(void){
+    io_service_t root=IOServiceGetMatchingService(kIOMainPortDefault,IOServiceMatching("IOPMrootDomain"));
+    if(!root)return false;
+    CFTypeRef state=IORegistryEntryCreateCFProperty(root,CFSTR("AppleClamshellState"),NULL,0);
+    IOObjectRelease(root);
+    bool closed=state&&CFGetTypeID(state)==CFBooleanGetTypeID()&&CFBooleanGetValue(state);
+    if(state)CFRelease(state);
+    return closed;
 }
 
 int sp_macos_single_bridge(sp_bridge *out,char *err,size_t z){
@@ -73,10 +128,7 @@ int sp_macos_single_bridge(sp_bridge *out,char *err,size_t z){
         snprintf(err,z,"USB registry changed during first-update enumeration.");return -1;
     }
     if(!bridge)return 0;
-    IORegistryEntryGetRegistryEntryID(bridge,&out->registry);
-    out->location=number(bridge,"locationID");
-    text_property(bridge,"USB Product Name",out->product,sizeof out->product);
-    text_property(bridge,"USB Serial Number",out->serial,sizeof out->serial);
+    describe(bridge,out);
     uint64_t hub=take_direct_hub(bridge);
     if(!out->registry||!out->location||!hub||!out->product[0]){
         snprintf(err,z,"First update needs one directly paired 2109:8886 / 2109:2822 connection on a known port.");
@@ -104,6 +156,9 @@ static IOPMAssertionID hold_awake(CFStringRef type){
     return r==kIOReturnSuccess?id:kIOPMNullAssertionID;
 }
 uint32_t sp_macos_keep_awake(char *err,size_t z){
+    if(sp_macos_lid_closed()){
+        snprintf(err,z,"The MacBook lid is closed. Open it and keep it open: with the lid closed, macOS sleeps when the monitor goes dark. Nothing sent.");return 0;
+    }
     IOPMAssertionID id=hold_awake(kIOPMAssertionTypePreventUserIdleSystemSleep);
     if(id!=kIOPMNullAssertionID)display_awake=hold_awake(kIOPMAssertionTypePreventUserIdleDisplaySleep);
     if(id==kIOPMNullAssertionID||display_awake==kIOPMNullAssertionID){

@@ -16,7 +16,7 @@ typedef struct {
     uint8_t debug_commands[128];unsigned debug_count;
     uint8_t debug_frames[512][7],debug_lengths[512];unsigned debug_frames_count;
     bool second_step_bank,debug_address_selected,debug_ready;
-    uint8_t jedec[3];
+    uint8_t jedec[3],status2,status3,status_opcode;
     uint8_t fail_request;
     unsigned fail_request_number,request_count,erase_attempts,fail_erase_number;
     bool fail_erase_poll,fail_verify_read;
@@ -38,7 +38,7 @@ static ssize_t control(void *context,uint8_t type,uint8_t req,uint16_t val,uint1
     if(req==0xa7||req==0xa8||req==0xa9){CHECK(type==0xc0&&index==0x93&&n==32);CHECK(req==(m->read_chunk==0?0xa7:(m->read_chunk==7?0xa9:0xa8)));CHECK(m->read_address+32<=SP_LIMIT);memcpy(b,m->flash+m->read_address,32);m->read_address+=32;m->read_chunk++;return n;}
     if(req==0xa3){CHECK(type==0xc0);if(index==0xb3){CHECK(n==1);if(m->reg4_read){b[0]=m->debug_ready?m->reg4:0;m->enable_reads++;}
         else{if(m->setup_read_count<64)m->setup_reads[m->setup_read_count++]=m->debug_reg;
-        b[0]=m->debug_ready&&m->debug_reg==0x0426?(m->transient426?(m->reg426&0xfe):m->reg426):0;}}else{CHECK(index==0x93);if(m->reading_id){CHECK(n==3);memcpy(b,m->jedec,3);}else{CHECK(n==1);b[0]=m->busy?3:m->status;}}return n;}
+        b[0]=m->debug_ready&&m->debug_reg==0x0426?(m->transient426?(m->reg426&0xfe):m->reg426):0;}}else{CHECK(index==0x93);if(m->reading_id){CHECK(n==3);memcpy(b,m->jedec,3);}else{CHECK(n==1);b[0]=m->status_opcode==0x35?m->status2:m->status_opcode==0x15?m->status3:m->busy?3:m->status;}}return n;}
     CHECK((req==0xb2||req==0xb7)&&type==0x40&&n>=2);
     if(b[0]==0xb2){
         if(m->debug_frames_count<512){CHECK(n<=7);memcpy(m->debug_frames[m->debug_frames_count],b,n);m->debug_lengths[m->debug_frames_count++]=(uint8_t)n;}
@@ -57,7 +57,9 @@ static ssize_t control(void *context,uint8_t type,uint8_t req,uint16_t val,uint1
     if(b[1]!=0x10)return n;
     switch(b[2]){
       case 0x03: CHECK(n==6);m->reading_id=false;m->read_address=address(b);m->read_chunk=0;break;
-      case 0x05: m->reading_id=false;break;
+      case 0x05: m->reading_id=false;m->status_opcode=5;break;
+      /* Registers 2 and 3 exist on the Winbond parts only. */
+      case 0x35: case 0x15: CHECK(m->jedec[0]==0xef);m->reading_id=false;m->status_opcode=b[2];break;
       case 0x9f: m->reading_id=true;break;
       case 0x06: m->status=2;break;
       case 0x04: m->status=0;break;
@@ -69,7 +71,14 @@ static ssize_t control(void *context,uint8_t type,uint8_t req,uint16_t val,uint1
 static uint64_t now(void *context){return ((mock *)context)->ms;}
 static void sleep_ms(void *context,uint32_t n){((mock *)context)->ms+=n;}
 static void setup(mock *m,sp_session *s,const uint8_t *image,size_t n){memset(m,0,sizeof *m);m->image_bytes=n;m->jedec[0]=0xc2;m->jedec[1]=0x20;m->jedec[2]=0x17;m->flash=malloc(SP_LIMIT);CHECK(m->flash);memset(m->flash,0xff,SP_LIMIT);memcpy(m->flash,image,0x10000);memcpy(m->flash+SP_BASE,image,n);m->gpio[0]=0xa2;m->gpio[1]=0x30;m->reg426=0x22;m->reg4=0x70;memset(s,0,sizeof *s);s->io=(sp_transport){m,control,now,sleep_ms};}
-static void cleanup_check(mock *m,sp_session *s){CHECK(sp_finish(s)==0);CHECK(m->gpio[0]==0xa2&&m->gpio[1]==0x30);CHECK(!m->invalid_writes);free(m->flash);}
+/* An unfinished write keeps the scaler stopped. Everything else is undone. */
+static void cleanup_check(mock *m,sp_session *s){
+    bool held=s->write_started&&!s->write_verified;unsigned commands=m->debug_count;
+    CHECK(sp_finish(s)==0);
+    CHECK(m->gpio[0]==(held?0xa6:0xa2)&&m->gpio[1]==(held?0x34:0x30));
+    if(held)CHECK(m->reg4==0xf0&&m->debug_count==commands&&!m->status);
+    CHECK(!m->invalid_writes);free(m->flash);
+}
 int main(int argc,char **argv){CHECK(argc==2);uint8_t *image=NULL;size_t n=0;char err[256];CHECK(sp_load(argv[1],&image,&n,SP_LIMIT-SP_BASE,err,sizeof err)==0);sp_image info;CHECK(sp_validate_image(image,n,&info,err,sizeof err)==0);CHECK(info.stock!=NULL);
     uint8_t *malformed=malloc(n);CHECK(malformed);memcpy(malformed,image,n);
     /* A valid empty raw DEFLATE stream plus CRC, but too-short compressed
@@ -114,13 +123,30 @@ int main(int argc,char **argv){CHECK(argc==2);uint8_t *image=NULL;size_t n=0;cha
       setup(&m,&s,image,n);CHECK(sp_begin(&s)==0);m.fail_at=i;CHECK(sp_flash_setup(&s)<0);CHECK(!m.erases);CHECK(sp_finish(&s)==0);CHECK(m.reg4==0x70&&m.reg426==0x22);CHECK(m.gpio[0]==0xa2&&m.gpio[1]==0x30);free(m.flash);
     }
     setup(&m,&s,image,n);CHECK(sp_begin(&s)==0);m.busy=true;CHECK(sp_flash_setup(&s)<0);CHECK(!m.erases&&m.ms>=1250&&m.ms<1400);m.busy=false;cleanup_check(&m,&s);
-    setup(&m,&s,image,n);CHECK(sp_begin(&s)==0);CHECK(sp_flash_setup(&s)==0);m.dirty_erase=true;CHECK(sp_program(&s,image,n,m.flash+SP_BASE,SP_LIMIT-SP_BASE,NULL,NULL)<0);CHECK(m.erases>0&&!m.pages);CHECK(strstr(s.error,"blank check"));cleanup_check(&m,&s);
+    setup(&m,&s,image,n);CHECK(sp_begin(&s)==0);CHECK(sp_flash_setup(&s)==0);m.dirty_erase=true;CHECK(sp_program(&s,image,n,m.flash+SP_BASE,SP_LIMIT-SP_BASE,NULL,NULL)<0);CHECK(m.erases==9&&!m.pages);CHECK(strstr(s.error,"blank check"));cleanup_check(&m,&s);
     setup(&m,&s,image,n);CHECK(sp_begin(&s)==0);CHECK(sp_flash_setup(&s)==0);m.flash[SP_BASE+n+17]=0x42;CHECK(sp_program(&s,image,n,m.flash+SP_BASE,SP_LIMIT-SP_BASE,NULL,NULL)==0);size_t span=(n+SP_BLOCK-1)/SP_BLOCK*SP_BLOCK;CHECK(m.erases==span/SP_BLOCK&&m.pages==span/SP_PAGE);CHECK(!memcmp(m.flash+SP_BASE,image,n));for(size_t i=n;i<span;i++)CHECK(m.flash[SP_BASE+i]==(i==n+17?0x42:0xff));CHECK(!memcmp(m.flash,image,0x10000));CHECK(m.flash[SP_BASE+span]==0xff);cleanup_check(&m,&s);
-    setup(&m,&s,image,n);CHECK(sp_begin(&s)==0);CHECK(sp_flash_setup(&s)==0);m.corrupt_program=true;CHECK(sp_program(&s,image,n,m.flash+SP_BASE,SP_LIMIT-SP_BASE,NULL,NULL)<0);CHECK(strstr(s.error,"verification"));cleanup_check(&m,&s);
+    setup(&m,&s,image,n);CHECK(sp_begin(&s)==0);CHECK(sp_flash_setup(&s)==0);m.corrupt_program=true;CHECK(sp_program(&s,image,n,m.flash+SP_BASE,SP_LIMIT-SP_BASE,NULL,NULL)<0);CHECK(strstr(s.error,"verification"));CHECK(m.pages==(n+SP_BLOCK-1)/SP_BLOCK*(SP_BLOCK/SP_PAGE)+2*(SP_BLOCK/SP_PAGE));cleanup_check(&m,&s);
     setup(&m,&s,image,n);m.jedec[0]=0xef;CHECK(sp_begin(&s)<0);CHECK(!m.erases&&!s.geometry_known);cleanup_check(&m,&s);
     setup(&m,&s,image,n);m.jedec[2]=0x19;CHECK(sp_begin(&s)<0);CHECK(!m.erases&&!s.geometry_known);cleanup_check(&m,&s);
     setup(&m,&s,image,n);CHECK(sp_begin(&s)==0);m.status=0x0c;CHECK(sp_flash_setup(&s)<0);CHECK(!m.erases&&m.status==0x0c);cleanup_check(&m,&s);
     setup(&m,&s,image,n);CHECK(sp_begin(&s)==0);CHECK(sp_flash_setup(&s)==0);size_t raw_size=SP_LIMIT-SP_BASE;uint8_t *raw=malloc(raw_size);CHECK(raw);memcpy(raw,m.flash+SP_BASE,raw_size);for(size_t i=n;i<raw_size;i++)raw[i]=(uint8_t)(i*7+3);CHECK(sp_restore(&s,raw,raw_size,NULL,NULL)==0);CHECK(m.erases==raw_size/SP_BLOCK&&m.pages==raw_size/SP_PAGE);CHECK(!memcmp(m.flash+SP_BASE,raw,raw_size));CHECK(!memcmp(m.flash,image,0x10000));free(raw);cleanup_check(&m,&s);
+    /* Winbond parts, as found in a real ES07DC9 and ES07D03. Protection can
+       hide in status registers 2 and 3, and only harmless bits may be set. */
+    for(unsigned chip=0x17;chip<=0x18;chip++){
+        const struct {uint8_t two,three;bool good;} variants[]={
+            {0,0,true},{0x02,0x60,true},{0x3a,0x20,true},{0x01,0,false},{0x04,0,false},{0x40,0,false},
+            {0x80,0,false},{0,0x04,false},{0,0x80,false},{0,0x01,false},{0xff,0xff,false}};
+        for(unsigned v=0;v<sizeof variants/sizeof variants[0];v++){
+            setup(&m,&s,image,n);m.jedec[0]=0xef;m.jedec[1]=0x40;m.jedec[2]=(uint8_t)chip;
+            m.status2=variants[v].two;m.status3=variants[v].three;
+            CHECK(sp_begin(&s)==0&&s.flash_capacity==1u<<chip);
+            CHECK(!sp_flash_setup(&s)==variants[v].good);
+            if(v==1)CHECK(!sp_program(&s,image,n,m.flash+SP_BASE,SP_LIMIT-SP_BASE,NULL,NULL)&&!memcmp(m.flash+SP_BASE,image,n));
+            if(!variants[v].good)CHECK(strstr(s.error,"Nothing erased")&&!m.erases);
+            CHECK(m.status2==variants[v].two&&m.status3==variants[v].three);
+            cleanup_check(&m,&s);
+        }
+    }
     /* The reported C22018 has twice the physical capacity. Exercise both
        update and full FW2 restore; factory/upper regions must remain intact,
        and the simulator rejects every transfer outside the existing bounds. */
@@ -195,7 +221,7 @@ int main(int argc,char **argv){CHECK(argc==2);uint8_t *image=NULL;size_t n=0;cha
       if(fault==3){m.fail_request=0xb9;m.fail_request_number=1;m.short_reply=true;}
       if(fault==4)m.fail_verify_read=true;
       CHECK(sp_program(&s,image,n,m.flash+SP_BASE,SP_LIMIT-SP_BASE,NULL,NULL)<0);
-      if(fault<=1)CHECK(m.erases==1&&!m.pages);
+      if(fault<=1)CHECK(m.erases==1&&m.pages==(fault==0));
       if(fault==2||fault==3)CHECK(m.pages==1);
       unsigned erases=m.erases,pages=m.pages;CHECK(!memcmp(m.flash,image,0x10000));cleanup_check(&m,&s);CHECK(m.erases==erases&&m.pages==pages);
     }

@@ -6,6 +6,7 @@ import tempfile
 import zipfile
 import os
 import hashlib
+import zlib
 def crc_normal(data):
     table = []
     for byte in range(256):
@@ -63,7 +64,12 @@ for name in ('v105', 'v106', 'v108', 'beta03', 'dc9-v101', 'd02-v101', 'd02-beta
     with tempfile.NamedTemporaryFile() as f:
         f.write(bad); f.flush()
         check = subprocess.run([str(cli), 'inspect', f.name], text=True, capture_output=True)
-        assert check.returncode != 0 and 'Staged main-build CRC16' in check.stderr
+        # The loader ignores that CRC16, so on Beta03 this is a custom build.
+        # It is never a vendor release, and no other release may differ at all.
+        if name == 'beta03':
+            assert check.returncode == 0 and 'custom, modified Beta03' in check.stdout
+        else:
+            assert check.returncode != 0 and 'Staged main-build CRC16' in check.stderr
     raw = data + b'\xa5' * (0x400000-len(data))
     with tempfile.NamedTemporaryFile() as f:
         f.write(raw); f.flush()
@@ -71,5 +77,37 @@ for name in ('v105', 'v106', 'v108', 'beta03', 'dc9-v101', 'd02-v101', 'd02-beta
         assert check.returncode == 0
         check = subprocess.run([str(cli), 'restore', f.name], capture_output=True)
         assert check.returncode == 2
+# A build made the way niklas389's es07fw.py makes one: patch the inflated main
+# program and the standby controller, recompress, pad with zeros, fix both CRCs.
+def custom_build(data, sections=False):
+    out = bytearray(data)
+    end = int.from_bytes(out[0x1000c:0x10010], 'little')
+    program = bytearray(zlib.decompress(bytes(out[0x33880:end - 6]), -15))
+    program[0x1000:0x1010] = bytes(16)
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15, 8)
+    stream = packer.compress(bytes(program)) + packer.flush()
+    room = end - 6 - 0x33880
+    assert len(stream) < room
+    out[0x33880:end - 6] = stream.ljust(room, b'\0')
+    out[0x1a800] ^= 0xff
+    if sections:
+        out[0x130000] ^= 1
+    out[0x10014:0x10018] = crc_normal(out[0x30080:end]).to_bytes(4, 'little')
+    out[-4:] = crc_normal(out[:-4]).to_bytes(4, 'big')
+    return bytes(out)
+beta = (fixtures / 'beta03.bin').read_bytes()
+for sections in (False, True):
+    path = fixtures / 'custom-beta03.bin'
+    path.write_bytes(custom_build(beta, sections))
+    check = subprocess.run([str(cli), 'inspect', str(path)], text=True, capture_output=True)
+    if sections:
+        assert check.returncode != 0 and 'other chips' in check.stderr, check.stderr
+    else:
+        assert check.returncode == 0 and 'custom, modified Beta03' in check.stdout, check.stderr
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        refused = subprocess.run([str(cli), 'flash', str(path), '--device', '1', '--auto-model', 'ES07D03', '--label-confirm', 'ES07D03',
+                                  '--sha256', digest, '--backup', str(ROOT / 'build/never.bin')], text=True, capture_output=True)
+        assert refused.returncode == 2 and not (ROOT / 'build/never.bin').exists()
+    path.unlink()
 (ROOT / 'build' / 'image-tests.json').write_text(json.dumps(reports, indent=2))
 print('Offline image tests: 7 vendor releases and raw backups accepted; corruptions and incomplete operations rejected before USB access.')
