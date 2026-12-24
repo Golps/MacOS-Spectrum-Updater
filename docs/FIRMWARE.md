@@ -2,9 +2,9 @@
 
 [← README](../README.md) · [Model matrix](COMPATIBILITY.md)
 
-## Stock-only import
+## What the app accepts
 
-The app accepts exact known vendor payloads and package wrappers. It does not accept an arbitrary file just because it ends in BIN, ZIP, or EXE. Import validates size and SHA256; engine inspection checks the relevant container/header/component integrity before hardware use.
+The app accepts exact known vendor payloads and package wrappers, and modified builds of V108 Beta 3 through a [separate route with its own warnings](UPDATE-GUIDE.md#custom-firmware). It does not accept an arbitrary file just because it ends in BIN, ZIP, or EXE. Import validates size and SHA256; engine inspection checks the relevant container/header/component integrity before hardware use.
 
 No firmware binary is included in this repository, the app, or its release ZIP. Obtain originals from the vendor. Windows EXEs in the catalog are data inputs only and are never executed.
 

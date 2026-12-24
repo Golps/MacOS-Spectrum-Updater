@@ -2,10 +2,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+/* The transfers worked but the flash did not end up as asked. */
+#define RETRY 1
 static int fail(sp_session *s,const char *m){snprintf(s->error,sizeof s->error,"%s",m);return -1;}
 int sp_request(sp_session *s,uint8_t type,uint8_t request,uint16_t value,uint16_t index,void *data,uint16_t len){
     ssize_t got=s->io.control(s->io.context,type,request,value,index,data,len,1500);
-    if(got!=(ssize_t)len){snprintf(s->error,sizeof s->error,"USB request %02X: expected %u bytes, got %zd. Session aborted.",request,len,got);return -1;}return 0;
+    if(got!=(ssize_t)len){s->transport_failed=true;snprintf(s->error,sizeof s->error,"USB request %02X: expected %u bytes, got %zd. Session aborted.",request,len,got);return -1;}return 0;
 }
 static int send(sp_session *s,const uint8_t *data,uint16_t n){return sp_request(s,0x40,0xb2,0,0,(void *)data,n);}
 static int repeat(sp_session *s,const uint8_t *data,uint16_t n){return sp_request(s,0x40,0xb7,0,0,(void *)data,n);}
@@ -34,15 +36,33 @@ static int reg4_read(sp_session *s,uint8_t *v){uint8_t b[]={0xb2,0x10,0,0x10,0x0
 static int reg4_write(sp_session *s,uint8_t v){uint8_t b[]={0xb2,0x10,0,0x10,0x0f,0xd7,v};return send(s,b,sizeof b);}
 static int spi_end(sp_session *s){const uint8_t b[]={0x92,0x12};return send(s,b,sizeof b);}
 static int finish_spi(sp_session *s,int rc){char error[256];snprintf(error,sizeof error,"%s",s->error);int end=spi_end(s);if(rc){snprintf(s->error,sizeof s->error,"%s",error);return -1;}return end;}
-static int status(sp_session *s,uint8_t *v){const uint8_t a[]={0x92,0x10,0x05},b[]={0x92,0x11};int rc=send(s,a,sizeof a);if(!rc)rc=send(s,b,sizeof b);if(!rc)rc=sp_request(s,0xc0,0xa3,0,0x93,v,1);return finish_spi(s,rc);}
+static int status_register(sp_session *s,uint8_t opcode,uint8_t *v){const uint8_t a[]={0x92,0x10,opcode},b[]={0x92,0x11};int rc=send(s,a,sizeof a);if(!rc)rc=send(s,b,sizeof b);if(!rc)rc=sp_request(s,0xc0,0xa3,0,0x93,v,1);return finish_spi(s,rc);}
+static int status(sp_session *s,uint8_t *v){return status_register(s,0x05,v);}
+static bool winbond(const sp_session *s){return s->jedec[0]==0xef&&s->jedec[1]==0x40;}
+/* Read-only. Status register 1 must be clear on every supported chip. Winbond
+ * keeps more protection in registers 2 and 3. Quad enable, the one-time
+ * security locks and the output drive strength do not affect a write; any
+ * other bit stops the update. Nothing here ever writes a status register. */
+static int check_protection(sp_session *s){
+    uint8_t first,second=0,third=0;
+    if(status(s,&first))return -1;
+    if(winbond(s)&&(status_register(s,0x35,&second)||status_register(s,0x15,&third)))return -1;
+    if(first||(second&0xc5)||(third&0x9f)){
+        snprintf(s->error,sizeof s->error,"Flash status/protection is nonzero (%02X %02X %02X); unsupported flash variant. Nothing erased.",first,second,third);
+        return -1;
+    }
+    return 0;
+}
 static int identify(sp_session *s){const uint8_t a[]={0x92,0x10,0x9f},b[]={0x92,0x11};int rc=send(s,a,sizeof a);if(!rc)rc=send(s,b,sizeof b);if(!rc)rc=sp_request(s,0xc0,0xa3,0,0x93,s->jedec,3);if(finish_spi(s,rc))return -1;
-    /* Documented Macronix profiles: MX25L6406E PM1577 rev1.9 (C22017)
-       and MX25L12835F PM1795 rev1.7, tables 5/6 (C22018).
-       Both use 24-bit addresses, D8=64 KiB erase, 02=256-byte program.
+    /* Documented profiles: Macronix MX25L6406E PM1577 rev1.9 (C22017) and
+       MX25L12835F PM1795 rev1.7, tables 5/6 (C22018); Winbond W25Q64JV
+       (EF4017) and W25Q128FV/JV (EF4018). EF4018 is fitted to a glossy
+       ES07DC9 updated by mxfh and an ES07D03 opened by niklas389.
+       All use 24-bit addresses, D8=64 KiB erase, 02=256-byte program.
        Capacity does not widen the permitted ES07D03 FW2 write interval.
        RDID identifies a compatible profile, not an exact package suffix. */
     s->geometry_known=false;s->flash_capacity=0;
-    if(s->jedec[0]==0xc2&&s->jedec[1]==0x20){
+    if((s->jedec[0]==0xc2&&s->jedec[1]==0x20)||winbond(s)){
         if(s->jedec[2]==0x17)s->flash_capacity=0x800000u;
         if(s->jedec[2]==0x18)s->flash_capacity=0x1000000u;
         s->geometry_known=s->flash_capacity>=SP_LIMIT;
@@ -68,8 +88,10 @@ static int wren(sp_session *s){
     }
     const uint8_t b[]={0x92,0x10,0x06};
     if(finish_spi(s,send(s,b,sizeof b))||status(s,&v))return -1;
-    if((v&3)!=2||(s->v107_session&&v!=2))
-        return fail(s,"SPI write-enable latch was not set or flash protection changed.");
+    if((v&3)!=2||(s->v107_session&&v!=2)){
+        fail(s,"SPI write-enable latch was not set or flash protection changed.");
+        return RETRY;
+    }
     return 0;
 }
 static int read_page(sp_session *s,uint32_t address,uint8_t *out){
@@ -91,8 +113,16 @@ int sp_check_scaler_signature(sp_session *s){
 }
 int sp_begin(sp_session *s){
     s->begin_ms=s->io.clock_ms(s->io.context);
-    s->error[0]=0;for(unsigned i=0;i<2;i++){uint8_t reg=(uint8_t)(0xa0+i),v;if(gpio_read(s,reg,&v))return -1;s->pins[i]=v;s->pins_saved[i]=true;if(gpio_write(s,reg,(uint8_t)(v|4))||gpio_read(s,reg,&v))return -1;if(v!=(uint8_t)(s->pins[i]|4))return fail(s,"Hub GPIO did not read back correctly.");}
+    s->error[0]=0;for(unsigned i=0;i<2;i++){uint8_t reg=(uint8_t)(0xa0+i),v;if(gpio_read(s,reg,&v))return -1;
+        /* A reopened session keeps the values from before the first change. */
+        if(!s->pins_saved[i]){s->pins[i]=v;s->pins_saved[i]=true;}
+        uint8_t wanted=(uint8_t)(v|4);
+        if(gpio_write(s,reg,wanted)||gpio_read(s,reg,&v))return -1;
+        if(v!=wanted)return fail(s,"Hub GPIO did not read back correctly.");}
     s->io.sleep_ms(s->io.context,200);const uint8_t enter[]={0x92,'M','S','T','A','R'};s->isp_attempted=true;if(send(s,enter,sizeof enter))return -1;s->io.sleep_ms(s->io.context,50);
+    /* A dropped connection can leave a page write open. Close it before any
+       other command, so that later bytes cannot be taken as its data. */
+    if(s->resume&&(spi_end(s)||settle_for_cleanup(s)))return -1;
     if(sp_check_scaler_signature(s))return -1;
     return identify(s);
 }
@@ -102,6 +132,14 @@ int sp_finish(sp_session *s){
     char saved[256];snprintf(saved,sizeof saved,"%s",s->error);unsigned failures=0;
     if(s->isp_attempted&&spi_end(s))failures++;
     if(write_session&&settle_for_cleanup(s))failures++;
+    /* The firmware the scaler was running has been erased and its replacement
+       is unproven. Leave the CPU stopped until the DC power cycle instead of
+       letting it run whatever is there. The factory loader then decides. */
+    if(s->write_started&&!s->write_verified){
+        s->cleanup_errors=failures;
+        snprintf(s->error,sizeof s->error,"%s",saved);
+        return failures?-1:0;
+    }
     if(s->reg4_saved){
         uint8_t restored;
         if(reg4_write(s,s->reg4)||
@@ -151,7 +189,7 @@ static int flash_setup_attempt(sp_session *s,unsigned attempt){
     return 0;
 }
 int sp_flash_setup(sp_session *s){
-    s->flash_ready=false;
+    s->flash_ready=false;s->access_refused=false;
     if(!s->geometry_known)return fail(s,"No validated flash geometry profile.");
     int result=-1;
     /* Vendor retries the setup at most five times. Retry only a successfully
@@ -160,40 +198,126 @@ int sp_flash_setup(sp_session *s){
         result=flash_setup_attempt(s,attempt+1);
         if(result<=0)break;
     }
-    if(result)return -1;
+    if(result){s->access_refused=result>0;return -1;}
     s->error[0]=0;
-    if(wait_ready(s,1000,10))return -1;uint8_t st;if(status(s,&st))return -1;
-    /* No speculative status-register writes. */
-    if(st!=0)return fail(s,"Flash status/protection is nonzero; unsupported flash variant. Nothing erased.");
+    if(wait_ready(s,1000,10)||check_protection(s))return -1;
     s->flash_ready=true;return 0;
 }
 static int erase(sp_session *s,uint32_t a){
     if(a<SP_BASE||a>SP_LIMIT-SP_BLOCK||a%SP_BLOCK)return fail(s,"Rejected erase address.");
-    if(wait_ready(s,1000,10)||wren(s))return -1;uint8_t b[]={0x92,0x10,0xd8,(uint8_t)(a>>16),(uint8_t)(a>>8),(uint8_t)a};if(finish_spi(s,send(s,b,sizeof b)))return -1;return wait_ready(s,12000,50);
+    if(wait_ready(s,1000,10))return -1;
+    int latched=wren(s);if(latched)return latched;
+    s->write_started=true;
+    uint8_t b[]={0x92,0x10,0xd8,(uint8_t)(a>>16),(uint8_t)(a>>8),(uint8_t)a};if(finish_spi(s,send(s,b,sizeof b)))return -1;return wait_ready(s,12000,50);
 }
 static int program_page(sp_session *s,uint32_t a,const uint8_t *d,size_t n){
     if(a<SP_BASE||a>=SP_LIMIT||!n||n>SP_PAGE||n>SP_LIMIT-a||a%SP_PAGE+n>SP_PAGE)return fail(s,"Rejected page-program address/length.");
-    if(wait_ready(s,1000,2)||wren(s))return -1;uint8_t b[]={0x92,0x10,0x02,(uint8_t)(a>>16),(uint8_t)(a>>8),(uint8_t)a};int rc=repeat(s,b,sizeof b);
+    if(wait_ready(s,1000,2))return -1;
+    int latched=wren(s);if(latched)return latched;
+    uint8_t b[]={0x92,0x10,0x02,(uint8_t)(a>>16),(uint8_t)(a>>8),(uint8_t)a};int rc=repeat(s,b,sizeof b);
     for(size_t at=0;!rc&&at<n;at+=32){size_t take=n-at<32?n-at:32;rc=sp_request(s,0x40,at+take==n?0xb9:0xb8,0,0,(void *)(d+at),(uint16_t)take);}if(finish_spi(s,rc))return -1;return wait_ready(s,1000,2);
 }
-static int program_region(sp_session *s,const uint8_t *d,size_t n,sp_progress progress,void *context){
+static int erase_checked(sp_session *s,uint32_t a){
+    uint8_t page[SP_PAGE];
+    for(unsigned attempt=0;attempt<3;attempt++){
+        int rc=erase(s,a);if(rc)return rc;
+        bool blank=true;
+        for(uint32_t at=0;blank&&at<SP_BLOCK;at+=SP_PAGE){
+            if(read_page(s,a+at,page))return -1;
+            for(unsigned i=0;i<SP_PAGE;i++)if(page[i]!=0xff){blank=false;break;}
+        }
+        if(blank)return 0;
+    }
+    fail(s,"Flash blank check failed after three erase attempts.");
+    return RETRY;
+}
+/* The factory loader starts FW2 only when a CRC over the number of bytes in
+ * its length word (0x410020) comes out zero, and otherwise starts the factory
+ * copy. An erased length word shrinks that CRC to the first three bytes of
+ * FW2. Three zero bytes there would pass, and erasing a block takes it
+ * through all zeros. So the length page is rewritten and checked while the
+ * first bytes are nonzero, and block 0 is erased only once the length word is
+ * back. Power lost at any point then leaves the factory copy in charge. */
+static int write_blocks(sp_session *s,const uint8_t *d,uint32_t span,uint64_t todo,sp_progress progress,void *context){
+    uint8_t page[SP_PAGE];uint64_t erased=0;bool length_ready=false;int rc;
+    if(todo&2){
+        if(read_page(s,SP_BASE,page))return -1;
+        if(!page[0]&&!page[1]&&!page[2]){
+            todo|=1;
+            if((rc=erase_checked(s,SP_BASE)))return rc;
+            erased|=1;
+        }
+        if((rc=erase_checked(s,SP_BASE+SP_BLOCK)))return rc;
+        erased|=2;
+        if((rc=program_page(s,SP_BASE+SP_BLOCK,d+SP_BLOCK,SP_PAGE)))return rc;
+        if(read_page(s,SP_BASE+SP_BLOCK,page))return -1;
+        if(memcmp(page,d+SP_BLOCK,SP_PAGE)){fail(s,"Firmware length page failed verification.");return RETRY;}
+        length_ready=true;
+    }
+    uint32_t total=0,done=0;
+    for(uint32_t at=0;at<span;at+=SP_BLOCK){
+        if(todo>>(at/SP_BLOCK)&1)total+=SP_BLOCK;
+        if(erased>>(at/SP_BLOCK)&1)done+=SP_BLOCK;
+    }
+    if(progress&&done)progress(context,"Erasing",done,total);
+    for(uint32_t at=0;at<span;at+=SP_BLOCK){
+        uint64_t bit=(uint64_t)1<<(at/SP_BLOCK);
+        if(!(todo&bit)||(erased&bit))continue;
+        if((rc=erase_checked(s,SP_BASE+at)))return rc;
+        done+=SP_BLOCK;if(progress)progress(context,"Erasing",done,total);
+    }
+    done=0;
+    for(uint32_t at=0;at<span;at+=SP_PAGE){
+        if(!(todo>>(at/SP_BLOCK)&1))continue;
+        if(!(at==SP_BLOCK&&length_ready)&&(rc=program_page(s,SP_BASE+at,d+at,SP_PAGE)))return rc;
+        done+=SP_PAGE;
+        if(progress&&(done%SP_BLOCK==SP_PAGE||done==total))progress(context,"Programming",done,total);
+    }
+    return 0;
+}
+/* Sets one bit for every 64 KiB block that does not hold its target yet. */
+static int compare_blocks(sp_session *s,const uint8_t *d,uint32_t span,const char *phase,uint64_t *todo,sp_progress progress,void *context){
+    uint8_t page[SP_PAGE];*todo=0;
+    for(uint32_t at=0;at<span;at+=SP_PAGE){
+        if(read_page(s,SP_BASE+at,page))return -1;
+        if(memcmp(page,d+at,SP_PAGE))*todo|=(uint64_t)1<<(at/SP_BLOCK);
+        if(progress&&(at%SP_BLOCK==0||at+SP_PAGE==span))progress(context,phase,at+SP_PAGE,span);
+    }
+    return 0;
+}
+static int program_region(sp_session *s,const uint8_t *d,uint32_t span,sp_progress progress,void *context){
     if(!s->flash_ready)return fail(s,"Flash access setup has not succeeded.");
     if(!s->geometry_known)return fail(s,"No validated flash geometry profile.");
-    uint32_t span=(uint32_t)((n+SP_BLOCK-1)/SP_BLOCK*SP_BLOCK);
-    if(span>SP_LIMIT-SP_BASE)return fail(s,"Rejected aligned erase span.");
-    for(uint32_t at=0;at<span;at+=SP_BLOCK){if(erase(s,SP_BASE+at))return -1;if(progress)progress(context,"Erasing",at+SP_BLOCK,span);}
-    uint8_t page[SP_PAGE];for(uint32_t at=0;at<span;at+=SP_PAGE){if(read_page(s,SP_BASE+at,page))return -1;for(unsigned j=0;j<SP_PAGE;j++)if(page[j]!=0xff)return fail(s,"Full-span blank check failed; no programming attempted.");if(progress&&at%SP_BLOCK==0)progress(context,"Checking erase",at+SP_PAGE,span);}
-    for(size_t at=0;at<n;at+=SP_PAGE){size_t take=n-at<SP_PAGE?n-at:SP_PAGE;if(program_page(s,SP_BASE+(uint32_t)at,d+at,take))return -1;if(progress&&(at%SP_BLOCK==0||at+take==n))progress(context,"Programming",(uint32_t)(at+take),(uint32_t)n);}
-    for(uint32_t at=0;at<span;at+=SP_PAGE){if(read_page(s,SP_BASE+at,page))return -1;for(unsigned j=0;j<SP_PAGE;j++){size_t off=(size_t)at+j;uint8_t expected=off<n?d[off]:0xff;if(page[j]!=expected)return fail(s,"Post-program full-span verification failed.");}if(progress&&(at%SP_BLOCK==0||at+SP_PAGE==span))progress(context,"Verifying",at+SP_PAGE,span);}return 0;
+    if(!span||span%SP_BLOCK||span>SP_LIMIT-SP_BASE)return fail(s,"Rejected aligned erase span.");
+    if(!d[0]&&!d[1]&&!d[2])return fail(s,"Rejected firmware with an empty loader. Nothing erased.");
+    uint64_t todo=span/SP_BLOCK==64?UINT64_MAX:((uint64_t)1<<(span/SP_BLOCK))-1;
+    if(s->resume&&compare_blocks(s,d,span,"Comparing",&todo,progress,context))return -1;
+    char why[sizeof s->error]="";
+    for(unsigned pass=0;todo&&pass<3;pass++){
+        if(pass){
+            printf("Some blocks did not verify. Writing them again, attempt %u of 3.\n",pass+1);fflush(stdout);
+            uint8_t enabled;if(reg4_read(s,&enabled))return -1;
+            if(enabled!=s->enabled_reg4&&sp_flash_setup(s))return -1;
+        }
+        int rc=write_blocks(s,d,span,todo,progress,context);
+        if(rc<0)return -1;
+        snprintf(why,sizeof why,"%s",rc?s->error:"Post-program full-span verification failed.");
+        if(compare_blocks(s,d,span,"Verifying",&todo,progress,context))return -1;
+    }
+    if(todo)return fail(s,why);
+    s->error[0]=0;s->write_verified=true;return 0;
 }
 int sp_program(sp_session *s,const uint8_t *d,size_t n,const uint8_t *prior,size_t prior_n,sp_progress progress,void *context){
-    sp_image info;if(sp_validate_image(d,n,&info,s->error,sizeof s->error)||sp_validate_backup(prior,prior_n,&info,s->error,sizeof s->error))return -1;
+    sp_image info;if(sp_validate_image(d,n,&info,s->error,sizeof s->error))return -1;
+    /* A repair starts from a slot that is known to be invalid. */
+    if(s->repair?!prior||prior_n!=SP_LIMIT-SP_BASE:sp_validate_backup(prior,prior_n,&info,s->error,sizeof s->error)!=0)
+        return s->error[0]?-1:fail(s,"The saved FW2 snapshot is incomplete. Nothing erased.");
     size_t span=(n+SP_BLOCK-1)/SP_BLOCK*SP_BLOCK;uint8_t *target=malloc(span);if(!target)return fail(s,"Out of memory preparing preserved update tail.");
-    memcpy(target,prior,span);memcpy(target,d,n);int rc=program_region(s,target,span,progress,context);free(target);return rc;
+    memcpy(target,prior,span);memcpy(target,d,n);int rc=program_region(s,target,(uint32_t)span,progress,context);free(target);return rc;
 }
-int sp_restore(sp_session *s,const uint8_t *d,size_t n,sp_progress progress,void *context){sp_image info;if(sp_validate_backup(d,n,&info,s->error,sizeof s->error))return -1;return program_region(s,d,n,progress,context);}
+int sp_restore(sp_session *s,const uint8_t *d,size_t n,sp_progress progress,void *context){sp_image info;if(sp_validate_backup(d,n,&info,s->error,sizeof s->error))return -1;return program_region(s,d,(uint32_t)n,progress,context);}
 
-/* No block erase is necessary on a proven blank slot. Issue #4, ad-walker:
+/* No block erase is necessary on a blank slot or an unfinished first update. Issue #4, ad-walker:
    commit and verify the length page before any other program command. */
 static int first_page(sp_session *s,const uint8_t *image,size_t n,uint32_t offset){
     uint8_t page[SP_PAGE],enabled;
@@ -204,10 +328,14 @@ static int first_page(sp_session *s,const uint8_t *image,size_t n,uint32_t offse
     if(enabled!=s->enabled_reg4||!(enabled&0x80))
         return fail(s,"Flash access changed during first update. Operation stopped.");
     /* Check the entire destination page again, including any unwritten tail.
-       This is never used to repair a partially programmed slot. */
+       A page left by an interrupted first update is finished only if clearing
+       more bits is enough. There is never an erase. */
     if(read_page(s,SP_BASE+offset,page))return -1;
-    for(size_t i=0;i<SP_PAGE;i++)if(page[i]!=0xff)
-        return fail(s,"First-update page is no longer blank. Operation stopped.");
+    for(size_t i=0;i<SP_PAGE;i++){
+        uint8_t want=i<count?image[offset+i]:0xff;
+        if((page[i]&want)!=want)
+            return fail(s,"First-update page holds unexpected data. Operation stopped.");
+    }
     if(!memcmp(page,image+offset,count))return 0;
     s->first_page_attempted=true;
     if(program_page(s,SP_BASE+offset,image+offset,count)||
@@ -223,11 +351,11 @@ static int first_page(sp_session *s,const uint8_t *image,size_t n,uint32_t offse
 
 int sp_program_v107(sp_session *s,const uint8_t *image,size_t n,const uint8_t *saved,size_t bytes,
                     sp_progress progress,void *context){
-    if(!s->v107_session||!s->flash_ready||!s->reg4_saved||!sp_v107_geometry(s)||
+    if(!s->v107_session||!s->flash_ready||!s->reg4_saved||!s->geometry_known||
        (s->reg4&0x80)||s->enabled_reg4==0xff||s->enabled_reg4!=(uint8_t)(s->reg4|0x80))
-        return fail(s,"First update requires verified 8 MiB C22017 flash access.");
+        return fail(s,"First update requires verified flash access.");
     if(sp_validate_v107_pair(saved,bytes,image,n,s->error,sizeof s->error))return -1;
-    uint8_t page[SP_PAGE],st,enabled;
+    uint8_t page[SP_PAGE],enabled;
     /* Match both halves, including device-specific data outside the package.
        No WREN is issued until the reconnected unit passes this comparison. */
     for(uint32_t at=0;at<SP_LIMIT;at+=SP_PAGE){
@@ -237,11 +365,13 @@ int sp_program_v107(sp_session *s,const uint8_t *image,size_t n,const uint8_t *s
         if(progress&&at%SP_BLOCK==0)progress(context,"Rechecking",at+SP_PAGE,SP_LIMIT);
     }
     if(progress)progress(context,"Rechecking",SP_LIMIT,SP_LIMIT);
+    uint8_t jedec[3];memcpy(jedec,s->jedec,sizeof jedec);
     if(identify(s))return -1;
-    if(!sp_v107_geometry(s))return fail(s,"First-update geometry changed. Nothing programmed.");
-    if(reg4_read(s,&enabled)||status(s,&st))return -1;
-    if(enabled!=s->enabled_reg4||st)
+    if(memcmp(jedec,s->jedec,sizeof jedec))return fail(s,"First-update geometry changed. Nothing programmed.");
+    if(reg4_read(s,&enabled))return -1;
+    if(enabled!=s->enabled_reg4)
         return fail(s,"First-update access or protection changed. Nothing programmed.");
+    if(check_protection(s))return -1;
     /* Report before the first command. A failed transfer may still have
        reached the chip, so a missing success line never permits a retry. */
     if(progress)progress(context,"Programming",0,(uint32_t)n);

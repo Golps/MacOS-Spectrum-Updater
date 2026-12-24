@@ -16,6 +16,12 @@ int sp_macos_list(void) { CHECK(false); return -1; }
 int sp_install_v107(uint64_t id,const uint8_t *d,size_t n,const char *path,sp_progress p,void *c) {
     (void)id;(void)d;(void)n;(void)path;(void)p;(void)c;CHECK(false);return -1;
 }
+int sp_macos_describe(uint64_t id,sp_bridge *out){(void)out;CHECK(id==1);return 0;}
+/* These sessions never lose USB or flash access. test_write_session does. */
+int sp_macos_find_again(const sp_bridge *a,sp_bridge *b){(void)a;(void)b;CHECK(false);return 0;}
+int sp_wait_for_cycle(const sp_bridge *a,sp_bridge *b,const sp_transport *t,char *e,size_t z){
+    (void)a;(void)b;(void)t;(void)e;(void)z;CHECK(false);return -1;
+}
 uint32_t sp_macos_keep_awake(char *e,size_t z){(void)e;(void)z;return 1;}
 void sp_macos_release_awake(uint32_t id){CHECK(id==1);}
 int sp_macos_open(uint64_t id,sp_macos *m,sp_transport *t,char *e,size_t z) { (void)m;(void)t;(void)e;(void)z;CHECK(id==1);opens++;return 0; }

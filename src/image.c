@@ -18,7 +18,7 @@ static int raw_stream(const uint8_t *p,size_t n,size_t *consumed,size_t *expande
     while(r==Z_OK){z.next_out=out;z.avail_out=sizeof out;r=inflate(&z,Z_NO_FLUSH);if(z.total_out>16u*1024u*1024u){r=Z_MEM_ERROR;break;}}
     *consumed=z.total_in;*expanded=z.total_out;inflateEnd(&z);return r==Z_STREAM_END?0:-1;
 }
-int sp_validate_image(const uint8_t *d,size_t n,sp_image *o,char *e,size_t z){
+static int validate_vendor(const uint8_t *d,size_t n,sp_image *o,char *e,size_t z){
     const size_t table=0x32080,main=0x33880;const uint8_t magic[]={0x54,0x45,0x4c,9,0x58,0x33,0x69,0};
     if(n<=main+6||n>SP_LIMIT-SP_BASE)return bad(e,z,"Scaler image size invalid (maximum 4 MiB).");
     if(memcmp(d+0xff00,"MST9U4",6)||memcmp(d+table,magic,8))return bad(e,z,"Not a Spectrum MST9U4 update container.");
@@ -54,6 +54,40 @@ int sp_validate_image(const uint8_t *d,size_t n,sp_image *o,char *e,size_t z){
     for(unsigned i=0;i<sizeof known/sizeof known[0];i++)if(!strcmp(o->sha256,known[i].hash))o->stock=known[i].name;
     return 0;
 }
+static bool pinned(const uint8_t *d,size_t n,const char *expected){char h[65];sp_sha256(d,n,h);return !strcmp(h,expected);}
+/* A modified Beta03, as built by tools such as niklas389's es07fw.py. Only the
+ * main program and the standby controller code may differ. The loader, header,
+ * component table and component data stay byte-identical to stock, so the boot
+ * decision and the factory fallback are unchanged and no other chip receives
+ * unknown data. The loader does not check the staged CRC16 or the padding
+ * after a shorter main stream, so unlike vendor files these may differ. */
+static int validate_custom(const uint8_t *d,size_t n,sp_image *o,char *e,size_t z){
+    const uint32_t start=0x30080,main=0x33880,end=0x124d11;
+    if(n!=SP_BETA03_SIZE)return bad(e,z,"Custom firmware must keep the exact size of stock Beta03.");
+    /* Every header field except the main CRC at 0x10014. */
+    uint8_t header[0x7c];memcpy(header,d+0x10000,0x14);memcpy(header+0x14,d+0x10018,0x68);
+    if(!pinned(header,sizeof header,SP_BETA03_HEADER_SHA256)||le32(d+0x311ca)!=end-start)return bad(e,z,"Custom firmware changes the Beta03 image header.");
+    if(!pinned(d,SP_BLOCK,SP_BETA03_LOADER_SHA256))return bad(e,z,"Custom firmware changes the Beta03 boot loader.");
+    if(!pinned(d+0x32080,124,SP_BETA03_TABLE_SHA256)||!pinned(d+end,n-4-end,SP_BETA03_COMPONENTS_SHA256))return bad(e,z,"Custom firmware changes components meant for other chips.");
+    if(d[0x311c7]!=0xbe||d[0x311c8]!=0xad||d[0x311c9]!=0xde)return bad(e,z,"Custom firmware has no compressed main program.");
+    if(sp_crc32(d+start,end-start)!=le32(d+0x10014)||sp_crc32(d,n))return bad(e,z,"Custom firmware CRC32 mismatch.");
+    size_t used,expanded;
+    if(raw_stream(d+main,end-6-main,&used,&expanded)||expanded!=0x250678||le32(d+end-6)!=expanded)return bad(e,z,"Custom firmware main program does not decompress to the Beta03 size.");
+    for(size_t i=main+used;i<end-6;i++)if(d[i])return bad(e,z,"Custom firmware has data after its main program.");
+    memset(o,0,sizeof *o);o->bytes=n;o->expanded_bytes=expanded;o->components=10;o->custom=true;sp_sha256(d,n,o->sha256);
+    return 0;
+}
+int sp_validate_image(const uint8_t *d,size_t n,sp_image *o,char *e,size_t z){
+    sp_image custom;char ignored[128]="";
+    int vendor=validate_vendor(d,n,o,e,z);
+    if(!vendor&&o->stock)return 0;
+    if(!validate_custom(d,n,&custom,ignored,sizeof ignored)){*o=custom;e[0]=0;return 0;}
+    /* A file of exactly this size is usually built on Beta03. Say what is
+       wrong with it as a modified build too. */
+    size_t used=vendor?strlen(e):0;
+    if(vendor&&n==SP_BETA03_SIZE&&used<z)snprintf(e+used,z-used," As a modified Beta03: %s",ignored);
+    return vendor;
+}
 /* A diagnostic observation only. An erased footer alone says nothing about
    the rest of FW2, and all-ones reads can also indicate a transport fault. */
 bool sp_fw2_all_ff(const uint8_t *d,size_t n){
@@ -64,6 +98,16 @@ bool sp_fw2_all_ff(const uint8_t *d,size_t n){
 /* ad-walker, ES07D03 issue #3. Check the reported whole-image pin only
    over the reported byte count, including the CRC trailer. Any difference
    in the actual factory format must fail closed, never expand the catalog. */
+/* A blank slot, or a first update that stopped partway. Every byte must be
+   able to become the target by clearing bits only, because this route never
+   erases. Everything outside the target must still be blank. */
+static bool fw2_accepts(const uint8_t *fw2,const uint8_t *target,size_t n){
+    for(size_t i=0;i<SP_LIMIT-SP_BASE;i++){
+        uint8_t want=i<n?target[i]:0xff;
+        if((fw2[i]&want)!=want)return false;
+    }
+    return true;
+}
 int sp_validate_v107_pair(const uint8_t *snapshot,size_t bytes,const uint8_t *target,size_t n,char *e,size_t z){
     sp_image info;
     if(!snapshot||bytes!=SP_LIMIT||!target||n!=SP_BETA03_SIZE)
@@ -71,7 +115,7 @@ int sp_validate_v107_pair(const uint8_t *snapshot,size_t bytes,const uint8_t *ta
     if(sp_validate_image(target,n,&info,e,z))return -1;
     if(!info.stock||strcmp(info.sha256,SP_BETA03_SHA256))
         return bad(e,z,"First update requires the exact stock Beta03 image.");
-    if(!sp_fw2_all_ff(snapshot+SP_BASE,SP_LIMIT-SP_BASE))
+    if(!fw2_accepts(snapshot+SP_BASE,target,n))
         return bad(e,z,"FW2 contains data. First update cannot erase or repair a slot.");
     uint32_t start=le32(snapshot+0x10000),end=le32(snapshot+0x1000c);
     if(start!=0x30080||end<=start||end>=SP_V107_SIZE-4||

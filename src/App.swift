@@ -15,7 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return MonitorModel.supported.indices.contains(index) ? MonitorModel.supported[index].id : ""
     }
     private var checkedFiles: [String: URL] = [:]
-    private var importedEntries: [FirmwareRelease] { FirmwareCatalog.entries.filter { checkedFiles[$0.id] != nil } }
+    private var importedEntries: [FirmwareRelease] { (FirmwareCatalog.entries + [customRelease].compactMap { $0 }).filter { checkedFiles[$0.id] != nil } }
+    private var customRelease: FirmwareRelease?
     private var firmwareErrors: [String: String] = [:]
     private var connections: [MonitorConnection] = []
     private var selectedID: String?
@@ -39,12 +40,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return comparison.release
     }
     private var recoveryAction: RecoveryAction {
-        RecoveryAction.next(for: failedOperation, needsCycle: failureNeedsCycle, canCompare: comparisonRelease != nil)
+        RecoveryAction.next(for: failedOperation, needsCycle: failureNeedsCycle, canCompare: comparisonRelease != nil,
+                            slot: slot, canRepair: repairImage != nil)
     }
+    // Vendor scaler firmware only. A repair is the way back, not an experiment.
+    private var repairImage: FirmwareRelease? {
+        release.component == .scaler && !release.isCustom && release.models.contains(selectedModel) && checkedFiles[release.id] != nil ? release : nil
+    }
+    private var repairing: Bool {
+        guard slot != .usable, repairImage != nil, let owner = slotOwner, let monitor = selectedMonitor else { return false }
+        return owner.serial == monitor.serial && owner.product == monitor.product
+    }
+    private var canCancel: Bool { factoryStep?.canCancel == true || prompt?.canCancel == true }
     private var completedTitle = "Installation completed"
     private var completedMessage = ""
     private var workingTitle = "Updating the monitor"
     private var factoryStep: FactoryStep?
+    private var prompt: SessionPrompt?
+    private var slot: UpdateSlot = .usable
+    private var slotOwner: MonitorConnection?
 
     private var selectedMonitor: MonitorConnection? {
         connections.first { $0.registryID == selectedID }
@@ -131,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc private func importFirmware() {
         guard !busy, !cyclePending else { return }
         let panel = NSOpenPanel()
-        panel.title = "Choose an original Spectrum firmware package"
+        panel.title = "Choose a Spectrum firmware file"
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.allowedContentTypes = ["bin", "zip", "exe"].compactMap { UTType(filenameExtension: $0) }
@@ -156,6 +170,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func validateImports(_ items: [(FirmwareRelease, URL)], index: Int) {
         guard index < items.count else {
+            let custom = items.first { $0.0.isCustom }?.0
+            if custom != nil && !acceptCustom() {
+                for (_, unused) in items { try? FileManager.default.removeItem(at: unused.deletingLastPathComponent()) }
+                render()
+                return
+            }
             // Commit the set together so a failed PD inspection cannot
             // replace only the hub from a two-component package.
             for (entry, snapshot) in items {
@@ -166,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 }
                 checkedFiles[entry.id] = snapshot
             }
+            if let custom { customRelease = custom }
             release = items[0].0
             comparison = nil
             connectionReviewed = false
@@ -245,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let index = ui.devicePopup.indexOfSelectedItem - 1
         selectedID = connections.indices.contains(index) ? connections[index].registryID : nil
         connectionReviewed = false
+        slot = .usable
         updateBackupList()
         render()
     }
@@ -273,6 +295,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func primaryAction() {
+        if stage == .working, canCancel {
+            // The engine honors this only while it waits for the power cycle.
+            process?.terminate()
+            return
+        }
         guard !busy else { return }
         if stage == .factoryRecovery { showBackups(); return }
         if stage == .issue {
@@ -287,7 +314,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 stage = .ready
                 updateBackupList()
                 if !backups.isEmpty { window.makeFirstResponder(ui.backupPopup) }
-            case .reviewInstall, .reviewSelection:
+            case .reviewInstall, .reviewRepair, .reviewSelection:
                 stage = .ready
             }
             render()
@@ -320,6 +347,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         alert.addButton(withTitle: button)
         alert.addButton(withTitle: "Cancel")
         return alert.runModal() == .alertFirstButtonReturn
+    }
+
+    // The first button never proceeds, so Return cannot accept a warning.
+    private func acceptWarning(title: String, message: String, button: String) -> Bool {
+        confirmationOpen = true
+        render()
+        defer { confirmationOpen = false; render() }
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: button)
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    private func acceptCustom() -> Bool {
+        acceptWarning(title: "This is custom firmware", message: CustomFirmware.importWarning, button: "Use Custom Firmware")
+    }
+
+    private func confirmCustom(_ review: String) -> Bool {
+        confirmationOpen = true
+        render()
+        defer { confirmationOpen = false; render() }
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Install custom firmware?"
+        alert.informativeText = review + "\n\n" + CustomFirmware.installWarning
+        let field = NSTextField(string: "")
+        field.placeholderString = "Type \(CustomFirmware.word)"
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Back Up and Install")
+        alert.addButton(withTitle: "Cancel")
+        while alert.runModal() == .alertFirstButtonReturn {
+            if CustomFirmware.confirmed(field.stringValue) { return true }
+            NSSound.beep()
+        }
+        return false
     }
 
     private func confirmPhysicalModel() -> Bool {
@@ -359,10 +425,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         defer { confirmationOpen = false; render() }
         let alert = NSAlert()
         alert.messageText = "Install \(entry.displayVersion)?"
-        let eligible = connections.count == 1 && uniqueSelectedSerial
+        let eligible = connections.count == 1
         let first = eligible
             ? "Choose Factory V107… only if Information shows V107. Tested in simulation only. This option saves a diagnostic snapshot that Restore cannot use."
-            : "The Factory V107 option needs one connected monitor with a usable USB serial number."
+            : "The Factory V107 option needs exactly one connected monitor."
         alert.informativeText = message + "\n\n" + first
         alert.addButton(withTitle: "Back Up and Install")
         alert.addButton(withTitle: "Cancel")
@@ -370,7 +436,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let response = alert.runModal()
         if response == .alertFirstButtonReturn { return .normal }
         guard eligible, response == .alertThirdButtonReturn else { return .cancel }
+        return confirmFactory()
+    }
 
+    private func confirmFactory() -> InstallChoice {
         let warning = NSAlert()
         warning.alertStyle = .critical
         warning.messageText = "First update from V107 to V108 Beta 3?"
@@ -380,12 +449,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return warning.runModal() == .alertSecondButtonReturn ? .firstV107 : .cancel
     }
 
+    private func reviewRepair(_ entry: FirmwareRelease, message: String) -> InstallChoice {
+        confirmationOpen = true
+        render()
+        defer { confirmationOpen = false; render() }
+        let offersFactory = FactoryStep.offered(model: selectedModel, release: entry) && connections.count == 1 && slot != .incomplete
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Repair the update slot with \(entry.displayVersion)?"
+        alert.informativeText = message + (offersFactory ? "\n\nIf Information shows V107, choose Factory V107… instead." : "")
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Repair Update Slot")
+        if offersFactory { alert.addButton(withTitle: "Factory V107…") }
+        switch alert.runModal() {
+        case .alertSecondButtonReturn: return .normal
+        case .alertThirdButtonReturn: return confirmFactory()
+        default: return .cancel
+        }
+    }
+
+    // The slot has no firmware to back up or restore. The engine requires a
+    // complete factory copy instead and saves the slot only as evidence.
+    private func repairSlot(_ entry: FirmwareRelease, image: URL, monitor: MonitorConnection) throws {
+        let snapshot = try ManagedBackups.factorySnapshot()
+        let unique = uniqueSelectedSerial
+        comparison = nil
+        stage = .working
+        workingTitle = "Repairing with \(entry.displayVersion)"
+        problem = ""
+        progressValue = nil
+        activity = "Checking the monitor and its factory firmware…"
+        let args = ["repair", image.path, "--device", monitor.registryID,
+                    "--auto-model", selectedModel, "--sha256", entry.sha256,
+                    "--snapshot", snapshot.path, "--label-confirm", selectedModel,
+                    "--acknowledge-no-restore"]
+        run(args, maintenance: true) { result, output in
+            do { try ManagedBackups.saveFactoryLog(output, snapshot: snapshot) }
+            catch { self.ui.appendLog(.init(text: "Could not save the private session log. Use Copy Log.", tone: .error)) }
+            if result == 0 {
+                self.slot = .usable
+                self.completedTitle = "\(entry.displayVersion) installed"
+                self.completedMessage = "The update slot was written again and passed readback verification."
+                self.completedScaler = true
+                self.completedBeta03 = entry.id == FirmwareCatalog.beta03.id
+                self.comparison = ComparisonTarget(release: entry, monitor: monitor, hadUniqueSerial: unique)
+                self.stage = .powerCycle
+                self.activity = ""
+            } else {
+                let before = self.slot
+                self.showProblem(FailureNotice.explanation(output), operation: .install, output: output, maintenance: true)
+                // A repair that stopped early leaves the slot as it was.
+                if self.slot == .usable && !output.contains("needs no repair") { self.slot = before }
+            }
+            self.render()
+        }
+    }
+
     private func installFactory(_ entry: FirmwareRelease, image: URL, monitor: MonitorConnection) throws {
         guard FactoryStep.offered(model: selectedModel, release: entry),
-              connections.count == 1, uniqueSelectedSerial, selectedMonitor == monitor else {
+              connections.count == 1, selectedMonitor == monitor else {
             throw ManagedBackupError.identityUnavailable
         }
         let snapshot = try ManagedBackups.factorySnapshot()
+        let unique = uniqueSelectedSerial
         comparison = nil
         factoryStep = .reading
         stage = .working
@@ -399,12 +525,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.factoryStep = nil
             do { try ManagedBackups.saveFactoryLog(output, snapshot: snapshot) }
             catch { self.ui.appendLog(.init(text: "Could not save the private session log. Use Copy Log.", tone: .error)) }
-            if result == 0 {
+            self.alertUser()
+            if result == 0 || FactoryStep.verified(output) {
                 self.completedTitle = "\(entry.displayVersion) installed"
-                self.completedMessage = "The full 8 MiB readback matched. Keep the private snapshot. Restore cannot use it."
+                self.completedMessage = result == 0
+                    ? "The full 8 MiB readback matched. Keep the private snapshot. Restore cannot use it."
+                    : "The full 8 MiB readback matched, but the monitor didn’t confirm leaving maintenance mode. This power cycle should clear that. Keep the log."
+                self.slot = .usable
                 self.completedScaler = true
                 self.completedBeta03 = true
-                self.comparison = ComparisonTarget(release: entry, monitor: monitor, hadUniqueSerial: true)
+                self.comparison = ComparisonTarget(release: entry, monitor: monitor, hadUniqueSerial: unique)
                 self.stage = .powerCycle
                 self.activity = ""
             } else if FactoryStep.needsRecovery(output) {
@@ -413,7 +543,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 self.activity = ""
                 self.connectionReviewed = false
             } else {
-                self.showProblem(self.failureExplanation(output), operation: .install, output: output, maintenance: true)
+                self.showProblem(FailureNotice.explanation(output), operation: .install, output: output, maintenance: true)
             }
             self.render()
         }
@@ -427,12 +557,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let review = UpdateReview.message(model: selectedModel, port: connections.count > 1 ? monitor.locationID : nil,
                                               firmware: entry.selectionTitle, component: entry.component)
             if entry.component == .scaler && !confirmPhysicalModel() { return }
-            switch reviewInstall(entry, message: review) {
+            let repair = repairing
+            let choice: InstallChoice
+            if repair {
+                choice = reviewRepair(entry, message: slot.review(model: selectedModel, port: connections.count > 1 ? monitor.locationID : nil, release: entry))
+            } else if entry.isCustom {
+                choice = confirmCustom(review) ? .normal : .cancel
+            } else {
+                choice = reviewInstall(entry, message: review)
+            }
+            switch choice {
             case .cancel: return
             case .firstV107:
                 try installFactory(entry, image: image, monitor: monitor)
                 return
             case .normal: break
+            }
+            if repair {
+                try repairSlot(entry, image: image, monitor: monitor)
+                return
             }
             let pending = try ManagedBackups.prepare(for: monitor, firmware: entry)
             stage = .working
@@ -441,9 +584,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             progressValue = nil
             activity = "Checking the monitor and preparing its backup…"
             completedTitle = "\(entry.displayVersion) installed"
-            completedMessage = "The selected vendor firmware passed write and readback verification."
-            var args = [entry.component == .scaler ? "flash" : "flash-usb", image.path, "--device", monitor.registryID, "--auto-model", selectedModel, "--sha256", entry.sha256, "--backup", pending.url.path]
+            completedMessage = entry.isCustom ? CustomFirmware.completed : "The selected vendor firmware passed write and readback verification."
+            var args = [entry.isCustom ? "install-custom" : entry.component == .scaler ? "flash" : "flash-usb", image.path, "--device", monitor.registryID, "--auto-model", selectedModel, "--sha256", entry.sha256, "--backup", pending.url.path]
             if entry.component == .scaler { args += ["--label-confirm", selectedModel] }
+            if entry.isCustom { args.append("--acknowledge-custom") }
             run(args, maintenance: true) { result, output in
                 self.finishWrite(result: result, output: output, pending: pending, monitor: monitor, target: entry)
             }
@@ -462,7 +606,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateBackupList()
         if result == 0 {
             completedScaler = restoring || target?.component == .scaler
-            completedBeta03 = target?.id == FirmwareCatalog.beta03.id
+            completedBeta03 = target?.id == FirmwareCatalog.beta03.id || target?.isCustom == true
+            if completedScaler { slot = .usable }
             comparison = target.map { ComparisonTarget(release: $0, monitor: monitor, hadUniqueSerial: uniqueSelectedSerial) }
             if restoring && comparisonRelease == nil {
                 completedMessage += " Comparison needs a matching original vendor file loaded in this session."
@@ -479,7 +624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             render()
         } else {
             comparison = nil
-            showProblem(failureExplanation(output), operation: restoring ? .restore : .install, output: output, maintenance: true)
+            showProblem(FailureNotice.explanation(output), operation: restoring ? .restore : .install, output: output, maintenance: true)
             if let backupIssue { problem += "\n\nSaved-backup record: \(backupIssue)" }
             render()
         }
@@ -529,7 +674,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.activity = ""
                     self.render()
                 } else {
-                    self.showProblem(self.failureExplanation(output), operation: .comparison, output: output, maintenance: true)
+                    self.showProblem(FailureNotice.explanation(output), operation: .comparison, output: output, maintenance: true)
                     self.render()
                 }
             }
@@ -556,7 +701,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .checking:
             presentation = GuidedPresentation(step: 1, title: "Checking the updater", message: "Looking for your monitor’s USB connection.", activity: activity, primaryTitle: "Checking…", running: true)
         case .working:
-            presentation = GuidedPresentation(step: 3, title: factoryStep?.title ?? workingTitle, message: factoryStep?.message ?? "Keep monitor power and USB connected. The picture can go black during maintenance. Wait for the app to finish before disconnecting anything.", activity: activity, primaryTitle: "Please Wait…", running: true, progress: progressValue)
+            let cancel = canCancel
+            presentation = GuidedPresentation(step: 3, title: factoryStep?.title ?? prompt?.title ?? workingTitle, message: factoryStep?.message ?? prompt?.message ?? "Keep monitor power and USB connected. The picture can go black during maintenance. Wait for the app to finish before disconnecting anything.", activity: activity, primaryTitle: cancel ? "Cancel" : "Please Wait…", primaryEnabled: cancel, running: true, progress: progressValue, cancellable: cancel)
         case .powerCycle:
             presentation = .restart(title: completedTitle, result: completedMessage, scaler: completedScaler, beta03: completedBeta03, enabled: process == nil)
         case .finished:
@@ -581,6 +727,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 presentation = GuidedPresentation(step: 2, title: connections.count > 1 ? "Choose the monitor’s connection" : "Connect your Spectrum", message: "Connect the monitor’s USB data cable to this Mac. In the monitor settings, set “Select USB hub source” to the connected Type-B or Type-C port. Detection is automatic. The model is checked when you start installation.", primaryTitle: "Refresh Connection", primaryEnabled: !busy)
             } else if !connectionReviewed {
                 presentation = GuidedPresentation(step: 2, title: "Monitor connected", message: "Check the model and firmware on the left. You’ll confirm before anything is written.", primaryTitle: "Continue to Install", primaryEnabled: !busy)
+            } else if repairing {
+                presentation = .repair(release, enabled: canInstall)
             } else {
                 presentation = .ready(release, enabled: canInstall)
             }
@@ -614,6 +762,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         p.standardOutput = pipe
         p.standardError = pipe
         progressBuffer = ""
+        prompt = nil
         if showOutput { ui.appendLog(UpdateLogFormatter.operation(args.first ?? "")) }
         process = p
         if args.first != "devices" { render() }
@@ -653,15 +802,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    private func alertUser() {
+        NSSound(named: "Glass")?.play()
+        NSApplication.shared.requestUserAttention(.criticalRequest)
+    }
+
     private func consumeProgress(_ text: String) {
         progressBuffer += text
         while let end = progressBuffer.firstIndex(of: "\n") {
             let line = String(progressBuffer[..<end])
             progressBuffer.removeSubrange(...end)
-            let previous = factoryStep
-            factoryStep?.consume(line)
-            if previous != factoryStep { progressValue = nil; activity = "" }
-            let phases = [("Reading", "Reading and checking monitor firmware"), ("Rechecking", "Checking the reconnected monitor"), ("Erasing", "Preparing the active firmware area"), ("Checking erase", "Checking the prepared area"), ("Programming", "Installing the selected firmware"), ("Verifying", "Checking the written firmware")]
+            let previous = factoryStep, previousPrompt = prompt
+            if factoryStep != nil { factoryStep?.consume(line) }
+            else { prompt = SessionPrompt.next(prompt, line: line) }
+            if previous != factoryStep || previousPrompt != prompt {
+                progressValue = nil
+                activity = ""
+                if factoryStep?.needsAttention == true || prompt?.needsAttention == true { alertUser() }
+            }
+            let phases = [("Reading", "Reading and checking monitor firmware"), ("Rechecking", "Checking the reconnected monitor"), ("Erasing", "Preparing the active firmware area"), ("Comparing", "Checking what was already written"), ("Programming", "Installing the selected firmware"), ("Verifying", "Checking the written firmware")]
             if let phase = phases.first(where: { line.hasPrefix($0.0 + " ") }),
                let count = line.split(separator: " ").last {
                 let values = count.split(separator: "/").compactMap { Double($0) }
@@ -679,43 +838,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         render()
     }
 
-    private func failureExplanation(_ output: String) -> String {
-        if output.contains("V107 reconnect stopped.") {
-            return "The power cycle or USB identity check stopped. Reconnect monitor power if it is still unplugged."
-        }
-        if output.contains("FW2 contains data. First update") {
-            return "This slot already contains data. The factory option cannot repair it. Keep the log."
-        }
-        if output.contains("Factory V107") || output.contains("factory loader differs") {
-            return "The factory image did not match the reported V107 profile. Do not try another model."
-        }
-        if let explanation = FailureNotice.fw2ReadExplanation(output) { return explanation }
-        if output.contains("lacks a supported geometry profile") || output.contains("No validated flash geometry profile") || output.contains("has no supported 4-KiB profile") {
-            return "This flash chip isn’t supported. Check Diagnostics for the chip ID. Don’t retry with another model."
-        }
-        if output.contains("Automatic model identification could not recognize") || output.contains("Connected scaler lacks required") || output.contains("selected IPS model catalog") || output.contains("Installed scaler is not a known compatible") {
-            return "The installed firmware doesn’t match a known profile for this selection. Check the model on the monitor label."
-        }
-        if output.contains("Scaler setup register did not read back correctly") || output.contains("Flash-access enable mismatch") || output.contains("Flash-access enable did not read back correctly") {
-            return "Programming mode did not start. Check the setup readings in Diagnostics."
-        }
-        if output.contains("no directly paired VIA") || output.contains("Cannot open VIA bridge") {
-            return "The selected USB connection could not be opened for this update. Check the upstream data cable and monitor USB hub source. See the log for the connection result."
-        }
-        if output.contains("Backup creation failed") || output.contains("Backup write/synchronization failed") ||
-            output.contains("backup receipt failed") || output.contains("Backup receipt failed") {
-            return "Couldn’t save a verified backup. Check free space and access to the backup folder."
-        }
-        if output.contains("Independent FW2 reads differ") || output.contains("Independent shared-SPI reads differ") {
-            return "Two reads of the monitor didn’t match. Check the direct USB connection."
-        }
-        return "See Diagnostics for details."
-    }
-
     private func showProblem(_ message: String, operation: FailedOperation, output: String = "", maintenance: Bool = false) {
         stage = .issue
         connectionReviewed = false
         failedOperation = operation
+        if maintenance && (operation == .install || operation == .restore) && (release.component == .scaler || operation == .restore) {
+            slot = UpdateSlot.after(output)
+            slotOwner = selectedMonitor
+        }
         failureNeedsCycle = maintenance && output.contains("ISP session ended.")
         let notice = FailureNotice.describe(operation, output: output)
         let preparation = !maintenance && (operation == .install || operation == .restore)

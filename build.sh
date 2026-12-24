@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 mkdir -p build
 task_sdk_path=$(xcrun --show-sdk-path)
-task_sources="src/main.c src/first-update.c src/macos.c src/protocol.c src/image.c src/files.c src/vli.c src/vli-cli.c"
+task_sources="src/main.c src/first-update.c src/write-session.c src/macos.c src/protocol.c src/image.c src/files.c src/vli.c src/vli-cli.c"
 for task_arch in arm64 x86_64; do
     xcrun clang -arch "$task_arch" -isysroot "$task_sdk_path" -mmacosx-version-min=12.0 \
       -std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations \

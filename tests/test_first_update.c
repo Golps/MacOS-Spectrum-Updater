@@ -6,6 +6,7 @@
 #define main existing_protocol_suite
 #include "test_protocol.c"
 #undef main
+#include <signal.h>
 static const char reported_pin[]=SP_V107_SHA256;
 static char test_pin[65];
 #undef SP_V107_SHA256
@@ -14,27 +15,35 @@ static char test_pin[65];
 #include "../src/image.c"
 #undef le32
 #include "../src/first-update.c"
+#define tell write_session_tell
+#define fail write_session_fail
+#include "../src/write-session.c"
+#undef tell
+#undef fail
 #define main factory_cli
 #include "../src/main.c"
 #undef main
 
 enum scenario {
-    SUCCESS, PLACEHOLDER, AMBIGUOUS, WRONG_ROUTE, BAD_CHIP, KNOWN_16M, WRONG_PIN,
-    BAD_FOOTER, BAD_OUTER, BAD_MAIN, BAD_LOADER, DIRTY_TAIL, DISAGREE,
-    INITIAL_SHORT, FIRST_CLEANUP, BAD_RECEIPT, OLD_ID, EARLY, ABSENT_TIMEOUT,
+    SUCCESS, AMBIGUOUS, WRONG_ROUTE, BAD_CHIP, WRONG_PIN,
+    BAD_FOOTER, BAD_OUTER, BAD_MAIN, BAD_LOADER, DIRTY_TAIL, FOREIGN_FW2, DISAGREE,
+    INITIAL_SHORT, FIRST_CLEANUP, BAD_RECEIPT, OLD_ID, EARLY, CANCEL, CANCEL_AT_RETURN, ABSENT_TIMEOUT,
     STAY_ON, WRONG_PORT, WRONG_SERIAL, WRONG_PRODUCT, LOST_PAIR, OPEN_FAIL,
     CHANGED_CHIP, HIGH_LATCH, STUCK_FF, AMBIGUOUS_FF, MISMATCH, WRITE_PROTECT, CHANGED_FACTORY, CHANGED_FW2,
-    BAD_SNAPSHOT, EDIT_RECEIPT, OPEN_SNAPSHOT, LOST_ACCESS, JUST_BEFORE_WREN, LATE_PROTECT, SHORT_HEADER, BAD_HEADER, BAD_HEADER_READ,
+    BAD_SNAPSHOT, EDIT_RECEIPT, OPEN_SNAPSHOT, LOST_ACCESS, JUST_BEFORE_WREN, LATE_DATA, LATE_PROTECT, SHORT_HEADER, BAD_HEADER, BAD_HEADER_READ,
     LOST_AFTER_HEADER, BAD_SECOND, BAD_TAIL, BAD_FACTORY, VERIFY_SHORT, LOST_RESTORE, LAST_CLEANUP,
+    /* Everything from here on must finish successfully. */
+    PLACEHOLDER, KNOWN_16M, WINBOND, BLINK, LATE_CANCEL, RESUME, RESUME_HEADER, HUB_RESTART,
     COUNT
 };
 static enum scenario fault;
 static mock device;
+static bool device_open;
 static unsigned probes,opens,closes,latches,wren_count,commands,full_passes;
 static bool seen[SP_BASE/SP_PAGE],header_read,corrupted;
 static uint64_t closed_ms;
 static char snapshot[512],receipt[560];
-static uint8_t *reference;
+static uint8_t *reference,*starting;
 static void put_le(uint8_t *d,uint32_t n){for(unsigned i=0;i<4;i++)d[i]=(uint8_t)(n>>(8*i));}
 static void outer(uint8_t *d){
     uint32_t crc=sp_crc32(d,SP_V107_SIZE-4);
@@ -50,6 +59,11 @@ static void make_factory(const uint8_t *image){
     reference[SP_BASE-1]=0x39;outer(reference);
 }
 
+int sp_macos_describe(uint64_t id,sp_bridge *out){(void)id;(void)out;CHECK(false);return 0;}
+int sp_macos_find_again(const sp_bridge *known,sp_bridge *out){
+    CHECK(closes&&known->location==0x120011&&known->product[0]);
+    *out=*known;out->registry=fault==BLINK?3:opens+1;return 1;
+}
 int sp_macos_list(void){CHECK(false);return -1;}
 int sp_vli_cli(int argc,char **argv){(void)argc;(void)argv;return -1;}
 uint32_t sp_macos_keep_awake(char *e,size_t z){(void)e;(void)z;return 1;}
@@ -61,6 +75,14 @@ int sp_macos_single_bridge(sp_bridge *out,char *e,size_t z){
     if(fault==WRONG_ROUTE)out->registry=3;
     if(fault==AMBIGUOUS||(fault==LOST_PAIR&&probes>4)){snprintf(e,z,"Ambiguous bridge.");return -1;}
     if(!closes||device.ms<closed_ms+100||fault==STAY_ON)return 1;
+    if(fault==CANCEL&&device.ms>=closed_ms+3000)CHECK(!raise(SIGTERM));
+    /* A request that lands while the returning bridge is being read. */
+    if(fault==CANCEL_AT_RETURN&&device.ms>=closed_ms+10400)CHECK(!raise(SIGTERM));
+    if(fault==BLINK){ /* The hub resets by itself before DC is unplugged. */
+        uint64_t t=device.ms-closed_ms;
+        if(t<1500||(t>=60000&&t<72000))return 0;
+        out->registry=t<60000?2:3;return 1;
+    }
     if(fault==ABSENT_TIMEOUT||device.ms<closed_ms+(fault==EARLY?5000:10400))return 0;
     if(fault!=OLD_ID)out->registry=2;
     if(fault==WRONG_PORT)out->location++;
@@ -77,14 +99,14 @@ static ssize_t trace(void *ctx,uint8_t type,uint8_t req,uint16_t v,uint16_t inde
     if(fault==LOST_RESTORE&&req==0xb2&&n==7&&b[0]==0xb2&&b[5]==0xd7&&b[6]==0x70)
         return n; /* reported success, but the hardware did not restore the bit */
     if(req==0xb2&&n==7&&b[0]==0xb2&&b[5]==0xd7&&(b[6]&0x80)){
-        CHECK(opens==2&&full_passes==2&&m->ms-closed_ms>=10400);
+        CHECK(opens>=2&&full_passes==2&&m->ms-closed_ms>=10400);
         latches++;
     }
     if((req==0xb2||req==0xb7)&&n>=3&&b[0]==0x92&&b[1]==0x10){
         CHECK(b[2]!=0xd8&&b[2]!=0x01);
         if(b[2]==3){
             uint32_t a=address(b);
-            if(a==0&&opens==2){
+            if(a==0&&opens>=2){
                 CHECK(latches==1);
                 if(m->pages){
                     if(fault==VERIFY_SHORT)return n-1;
@@ -105,7 +127,7 @@ static ssize_t trace(void *ctx,uint8_t type,uint8_t req,uint16_t v,uint16_t inde
             }
         }
         if(b[2]==6){
-            CHECK(opens==2&&full_passes==3&&latches==1);
+            CHECK(opens>=2&&full_passes==3&&latches==1);
             if(wren_count)CHECK(header_read);
             wren_count++;
         }
@@ -113,7 +135,7 @@ static ssize_t trace(void *ctx,uint8_t type,uint8_t req,uint16_t v,uint16_t inde
             uint32_t a=address(b);
             CHECK(wren_count==commands+1&&a%SP_PAGE==0&&a>=SP_BASE&&a<SP_BASE+SP_BETA03_SIZE);
             CHECK(!seen[(a-SP_BASE)/SP_PAGE]);seen[(a-SP_BASE)/SP_PAGE]=true;
-            if(!commands)CHECK(a==SP_BASE+SP_BLOCK);
+            if(!commands&&fault!=RESUME)CHECK(a==SP_BASE+SP_BLOCK);
             else CHECK(header_read&&a!=SP_BASE+SP_BLOCK);
             commands++;
         }
@@ -125,6 +147,7 @@ static ssize_t trace(void *ctx,uint8_t type,uint8_t req,uint16_t v,uint16_t inde
             full_passes++;
             if(full_passes==3&&fault==LOST_ACCESS)m->reg4=0x70;
             if(full_passes==3&&fault==LATE_PROTECT)m->status=4;
+            if(full_passes==3&&fault==LATE_DATA)m->flash[SP_BASE+SP_BLOCK+0x20]=0;
         }
         if(!commands&&full_passes==3&&fault==JUST_BEFORE_WREN&&m->read_address==SP_BASE+SP_BLOCK+SP_PAGE)
             m->reg4=0x70;
@@ -137,21 +160,23 @@ static ssize_t trace(void *ctx,uint8_t type,uint8_t req,uint16_t v,uint16_t inde
 }
 
 int sp_macos_open(uint64_t id,sp_macos *native,sp_transport *io,char *e,size_t z){
-    CHECK(id==opens+1&&opens<2);
+    CHECK(id==(opens&&fault==BLINK?3:opens+1)&&opens<(fault==HUB_RESTART?3:2));
     if(opens){
-        CHECK(closes==1&&full_passes==2&&!latches&&!wren_count);
+        CHECK(closes==opens&&full_passes==2&&!latches&&!wren_count);
         uint8_t *raw=NULL;size_t count=0;
         CHECK(!sp_load(snapshot,&raw,&count,SP_LIMIT,e,z));
-        CHECK(count==SP_LIMIT&&!memcmp(raw,reference,SP_LIMIT));free(raw);
+        CHECK(count==SP_LIMIT&&!memcmp(raw,starting,SP_LIMIT));free(raw);
         CHECK(!sp_load(receipt,&raw,&count,1024,e,z));
         char text[1025];memcpy(text,raw,count);text[count]=0;free(raw);
         CHECK(strstr(text,"\"restorable\":false")&&strstr(text,test_pin)&&!strstr(text,"TEST-42"));
+        CHECK(strstr(text,fault==KNOWN_16M?"C22018":fault==WINBOND?"EF4018":"C22017"));
         if(fault==OPEN_FAIL){snprintf(e,z,"Simulated open failure.");return -1;}
         if(fault==BAD_SNAPSHOT||fault==EDIT_RECEIPT){
             FILE *f=fopen(fault==BAD_SNAPSHOT?snapshot:receipt,"r+b");CHECK(f);
             int first=fgetc(f);CHECK(first!=EOF);rewind(f);CHECK(fputc(first^1,f)!=EOF);CHECK(!fclose(f));
         }
         if(fault==OPEN_SNAPSHOT)CHECK(!chmod(snapshot,0644));
+        if(fault==LATE_CANCEL)CHECK(!raise(SIGTERM));
         if(fault==CHANGED_CHIP)device.jedec[2]=0x18;
         if(fault==HIGH_LATCH)device.reg4=0xf0;
         if(fault==STUCK_FF)device.reg4=0xff;
@@ -161,10 +186,14 @@ int sp_macos_open(uint64_t id,sp_macos *native,sp_transport *io,char *e,size_t z
         if(fault==CHANGED_FACTORY)device.flash[SP_BASE-1]^=1;
         if(fault==CHANGED_FW2)device.flash[SP_LIMIT-1]=0;
     }
-    opens++;native->registry=id;*io=(sp_transport){&device,trace,now,sleep_ms};return 0;
+    CHECK(!device_open);device_open=true;opens++;native->registry=id;*io=(sp_transport){&device,trace,now,sleep_ms};return 0;
 }
 void sp_macos_close(sp_macos *native){
-    CHECK(native->registry==opens);closes++;closed_ms=device.ms;
+    if(!device_open)return; /* like the real one after a failed open */
+    device_open=false;
+    CHECK(native->registry==(fault==BLINK&&opens==2?3:opens));
+    /* The first try after the power cycle finds a hub that restarts again. */
+    device.fail_at=fault==HUB_RESTART&&opens==1?device.calls+5:0;if(!closes++)closed_ms=device.ms;
 }
 
 static unsigned test_cli_arguments(char **args){
@@ -190,6 +219,7 @@ static void run_case(char **args,const uint8_t *image,size_t n){
     CHECK(strcmp(test_pin,reported_pin));
     if(fault==BAD_CHIP)device.jedec[0]=0xef;
     if(fault==KNOWN_16M)device.jedec[2]=0x18;
+    if(fault==WINBOND)memcpy(device.jedec,(uint8_t[]){0xef,0x40,0x18},3);
     if(fault==WRONG_PIN)strcpy(test_pin,reported_pin);
     if(fault==BAD_FOOTER)put_le(device.flash+0x10020,UINT32_MAX);
     if(fault==BAD_OUTER)device.flash[0x14000]^=1;
@@ -198,21 +228,35 @@ static void run_case(char **args,const uint8_t *image,size_t n){
         device.flash[20]^=1;outer(device.flash);sp_sha256(device.flash,SP_V107_SIZE,test_pin);
     }
     if(fault==DIRTY_TAIL)device.flash[SP_LIMIT-1]=0;
+    uint8_t *slot=device.flash+SP_BASE;
+    if(fault==FOREIGN_FW2||fault==RESUME){
+        memcpy(slot+SP_BLOCK,image+SP_BLOCK,SP_PAGE);memcpy(slot,image,100*SP_PAGE);
+        /* The page being written at the interruption: only some bits cleared. */
+        for(unsigned i=0;i<SP_PAGE;i++)slot[100*SP_PAGE+i]=image[100*SP_PAGE+i]|(i%3?0xf0:0xff);
+        if(fault==RESUME)header_read=true;
+        else{
+            unsigned i=0;while(!image[i])i++;
+            slot[i]=0; /* a needed 1 bit is gone, only an erase could fix it */
+        }
+    }
+    if(fault==RESUME_HEADER)memcpy(slot+SP_BLOCK,image+SP_BLOCK,0x22);
+    memcpy(starting,device.flash,SP_LIMIT);
     if(fault==BAD_RECEIPT){
         char e[256];CHECK(!sp_save_exclusive(receipt,(const uint8_t *)"existing",8,e,sizeof e));
     }
     int result=factory_cli(14,args);
-    CHECK(result==(fault==SUCCESS?0:1));
+    bool good=fault==SUCCESS||fault>=PLACEHOLDER;
+    CHECK(result==(good?0:1));
     CHECK(opens==closes&&!device.erases&&!device.invalid_writes);
     if(fault<=WRONG_ROUTE&&fault!=SUCCESS)CHECK(!opens);
     if(fault>=BAD_CHIP&&fault<=OPEN_FAIL)CHECK(opens==1&&!latches&&!commands);
     if(fault>=CHANGED_CHIP&&fault<=AMBIGUOUS_FF)CHECK(opens==2&&!latches);
     if(fault==MISMATCH)CHECK(latches==5);
     if(fault>=WRITE_PROTECT)CHECK(latches==1);
-    if(fault>=PLACEHOLDER&&fault<=LATE_PROTECT)CHECK(!wren_count&&!commands);
+    if(fault>=AMBIGUOUS&&fault<=LATE_PROTECT)CHECK(!wren_count&&!commands);
     if(fault>=SHORT_HEADER&&fault<=LOST_AFTER_HEADER)CHECK(commands==1);
     if(fault==BAD_SECOND)CHECK(commands==2);
-    if(fault==SUCCESS||fault==LAST_CLEANUP||fault==LOST_RESTORE){
+    if(good||fault==LAST_CLEANUP||fault==LOST_RESTORE){
         CHECK(full_passes==4&&header_read&&commands>2);
         CHECK(!memcmp(device.flash,reference,SP_BASE));
         CHECK(!memcmp(device.flash+SP_BASE,image,n));
@@ -294,6 +338,8 @@ static void run_cut(const uint8_t *image,size_t n,unsigned cut,enum loss_mode mo
     if(cut)CHECK(wire.failed);
     CHECK(!m.erases&&!m.invalid_writes&&wire.programs<=2&&wire.wrens<=2&&m.pages<=2);
     CHECK(!memcmp(m.flash,reference,SP_BASE));
+    /* Whatever the cut left behind can be finished by a second run. */
+    CHECK(fw2_accepts(m.flash+SP_BASE,image,n));
     CHECK(!memcmp(m.flash+SP_BASE+SP_PAGE,reference+SP_BASE+SP_PAGE,SP_BLOCK-SP_PAGE));
     uint32_t tail=SP_BASE+SP_BLOCK+SP_PAGE;
     CHECK(!memcmp(m.flash+tail,reference+tail,SP_LIMIT-tail));
@@ -329,7 +375,7 @@ int main(int argc,char **argv){
         "--sha256",SP_BETA03_SHA256,"--snapshot",snapshot,"--label-confirm","ES07D03",
         "--acknowledge-no-restore","--extra",NULL};
     unsigned invalid=test_cli_arguments(args);
-    make_factory(image);strcpy(test_pin,reported_pin);
+    make_factory(image);starting=malloc(SP_LIMIT);CHECK(starting);strcpy(test_pin,reported_pin);
     CHECK(sp_validate_v107_pair(reference,SP_LIMIT,image,n,err,sizeof err)<0&&strstr(err,"SHA256"));
     CHECK(sp_validate_v107_pair(NULL,SP_LIMIT,image,n,err,sizeof err)<0);
     CHECK(sp_validate_v107_pair(reference,SP_LIMIT-1,image,n,err,sizeof err)<0);
@@ -340,7 +386,7 @@ int main(int argc,char **argv){
         fprintf(stderr,"V107 scenario %d\n",fault);run_case(args,image,n);
     }
     unsigned failures=transfer_faults(image,n);
-    CHECK(!rmdir(dir));free(reference);free(image);
+    CHECK(!rmdir(dir));free(reference);free(starting);free(image);
     printf("V107 first update: %d simulated sessions, %u invalid invocations and %u transfer faults passed. Synthetic factory data, no hardware.\n",COUNT,invalid,failures);
     return 0;
 }

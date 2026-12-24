@@ -18,9 +18,12 @@ struct FirmwareRelease: Identifiable, Equatable {
     let byteCount: Int
     let models: [String]
     var displayVersion: String { title }
+    // Never a catalog entry. The engine decides whether the file qualifies.
+    var isCustom: Bool { id == "custom" }
     var selectionTitle: String { component == .scaler ? "Scaler · \(title)" : title }
     var displaySummary: String {
-        if id == "none" { return "Use the original vendor ZIP, BIN or USB installer. Firmware is supplied separately." }
+        if id == "none" { return "Use the original vendor ZIP, BIN or USB installer. Firmware is supplied separately. Custom builds of V108 Beta 3 are accepted with a warning." }
+        if isCustom { return "Modified V108 Beta 3. Not from the vendor. The updater can’t check what the changes do." }
         let detail = component == .hub || version == title ? "" : "Version \(version) · "
         switch component {
         case .hub: return "Updates the USB hub. Power Delivery is a separate update."
@@ -34,7 +37,7 @@ struct FirmwareRelease: Identifiable, Equatable {
 }
 
 enum FirmwareCatalogError: Error, LocalizedError {
-    case resourcesMissing, fileUnreadable, sizeMismatch, hashMismatch, inspectionFailed, unknownFirmware
+    case resourcesMissing, fileUnreadable, sizeMismatch, hashMismatch, inspectionFailed, unknownFirmware, unsupportedCustom
     var errorDescription: String? {
         switch self {
         case .resourcesMissing: return "Choose a vendor firmware binary to begin."
@@ -42,7 +45,8 @@ enum FirmwareCatalogError: Error, LocalizedError {
         case .sizeMismatch: return "The firmware length does not match its release profile."
         case .hashMismatch: return "The firmware changed after selection. Choose the original file again."
         case .inspectionFailed: return "The firmware did not pass its independent integrity checks."
-        case .unknownFirmware: return "This file is not in the supported vendor-release catalog. Choose an original vendor ZIP, binary or USB installer for a listed IPS model. OLED and custom firmware are not supported."
+        case .unknownFirmware: return "This file is not in the supported vendor-release catalog. Choose an original vendor ZIP, binary or USB installer for a listed IPS model. OLED firmware is not supported. Custom firmware must be a modified V108 Beta 3."
+        case .unsupportedCustom: return "This file is neither an original vendor release nor a custom build this updater accepts. Custom firmware must be a complete V108 Beta 3 with only the main program changed."
         }
     }
 }
@@ -62,6 +66,10 @@ enum FirmwareCatalog {
         .init(id: "pd-1702", title: "USB-C / PD 17.02", version: "0A.89.17.02", summary: "Earlier Vendor VL103 USB-C / Power Delivery image. Preserves the USB hub firmware.", isExperimental: false, sha256: "3e3c4c2224c676b1e4971280f5678f65b37ddb8609c3afdfa1df6f72e14b44b1", filename: "pd1702.bin", byteCount: 32768, models: ["ES07D03", "ES07DC9", "ES07E30", "ES07D02"])
     ]
     static var beta03: FirmwareRelease { entries[0] }
+    static func custom(sha256: String) -> FirmwareRelease {
+        .init(id: "custom", title: "Custom Beta 3 · " + sha256.prefix(8), version: "Custom", summary: "Modified V108 Beta 3. Not a vendor release.",
+              isExperimental: true, sha256: sha256, filename: "custom-beta03.bin", byteCount: beta03.byteCount, models: beta03.models)
+    }
     static func identify(_ url: URL) throws -> FirmwareRelease {
         guard url.isFileURL, let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), values.isRegularFile == true, let size = values.fileSize, size > 0, size <= 4194304 else { throw FirmwareCatalogError.fileUnreadable }
         guard let data = try? Data(contentsOf: url), data.count == size else { throw FirmwareCatalogError.fileUnreadable }
@@ -70,6 +78,12 @@ enum FirmwareCatalog {
         return release
     }
     static func validate(_ entry: FirmwareRelease, url: URL) throws -> URL {
+        if entry.isCustom {
+            guard let data = try? Data(contentsOf: url) else { throw FirmwareCatalogError.fileUnreadable }
+            guard data.count == entry.byteCount,
+                  SHA256.hash(data: data).map({ String(format: "%02x", $0) }).joined() == entry.sha256 else { throw FirmwareCatalogError.hashMismatch }
+            return url
+        }
         guard try identify(url) == entry else { throw FirmwareCatalogError.hashMismatch }
         return url
     }
@@ -78,7 +92,13 @@ enum FirmwareCatalog {
         return try validate(entry, url: resources.appendingPathComponent("Firmware").appendingPathComponent(entry.filename))
     }
     static func confirmInspection(_ entry: FirmwareRelease, exitStatus: Int32, output: String) throws -> String {
-        let hashes = output.components(separatedBy: "\n").filter { $0.hasPrefix("SHA256: ") }
+        let lines = output.components(separatedBy: "\n")
+        let hashes = lines.filter { $0.hasPrefix("SHA256: ") }
+        if entry.isCustom {
+            guard exitStatus == 0, hashes == ["SHA256: " + entry.sha256],
+                  lines.contains("Stock release: custom, modified Beta03") else { throw FirmwareCatalogError.unsupportedCustom }
+            return entry.sha256
+        }
         guard entries.contains(entry), entry.canFlash, exitStatus == 0, hashes == ["SHA256: " + entry.sha256] else { throw FirmwareCatalogError.inspectionFailed }
         return entry.sha256
     }

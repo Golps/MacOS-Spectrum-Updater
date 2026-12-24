@@ -2,10 +2,33 @@
 
 ## 1.0.2 — build 17
 
+### Safer scaler writes
+
+- Change the write order of every scaler update. The length page is written and checked first, so the boot loader’s check keeps failing until the last page is in place. The idea comes from [@ad-walker](https://github.com/Golps/MacOS-Spectrum-Updater/issues/4).
+- Write blocks that do not verify again, up to three passes. Keep the scaler stopped if the write still does not finish.
+- Continue the same update after the USB cable drops out.
+- Guide the user through a power cycle when the running firmware refuses flash access.
+- Refuse to start with the MacBook lid closed.
+
+### Repair and custom firmware
+
+- Add a repair for a blank, damaged or unfinished update slot. It first checks that the factory firmware is complete and fits the selected model.
+- Accept modified V108 Beta 3 builds behind a warning and a typed confirmation. The boot loader and the data for the other chips must be the vendor’s.
+
+### More hardware
+
+- Accept Winbond EF4017 and EF4018 scaler flash, including their extra protection registers. [@mxfh](https://github.com/mxfh/spectrum-one-macos-firmware) reported EF4018 on a glossy ES07DC9.
+- Read the USB hub’s flash ID and open the hub in the way macOS allows. Write failed hub sectors again and finish an interrupted PD update.
+
+### Factory V107
+
 - Add a separate, explicitly confirmed first update for the reported ES07D03 V107 factory image and stock V108 Beta 3. Save an 8 MiB diagnostic snapshot, check the returning monitor, skip erases, write the length page first and verify the whole chip. Hardware validation is pending.
-
+- Accept placeholder USB serials and 16 MiB flash chips in the first update. The full-chip comparison, single connection and matching USB route are still required.
+- Finish a first update that stopped partway by running it again. It continues only when every existing byte fits stock Beta 3 without an erase.
+- Wait up to an hour for the monitor to be unplugged, play a sound when action is needed and allow Cancel until power returns. A hub reset before the unplug repeats the prompt.
+- Keep the Mac’s display awake during all maintenance, because a blanked output can put the scaler in standby and reset the monitor’s hub.
+- Show the normal power-cycle step when a first update verified but its session cleanup failed.
 - Explain the need for uninterrupted power and USB and the limits of recovery after an unexpected interruption.
-
 - Explain matching all-`0xFF` scaler reads and recheck the scaler signature before reporting a possibly empty FW2 slot. Normal installation and restore stay blocked on blank slots.
 - Include the original register value, attempt number and elapsed time in flash-access diagnostics.
 - Add offline tests based on [@ad-walker’s V107 report](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) and [loader research](https://github.com/Golps/MacOS-Spectrum-Updater/issues/4).

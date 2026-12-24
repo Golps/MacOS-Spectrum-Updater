@@ -4,15 +4,35 @@
 
 ## 1.0.2 build 17
 
+### Interrupted writes, repair and custom firmware
+
+[test_write_session.c](../tests/test_write_session.c) runs the real write engine and command line against a simulated monitor whose flash changes during an erase, whose USB can drop out and whose power can fail.
+
+| Group | Cases | What is checked |
+| --- | ---: | --- |
+| Power loss | 66 | Eight starting states of the slot. Power fails inside erases, after erases and at sampled points between page writes. The simulated loader must never start an incomplete image, and a repair must finish afterwards. |
+| USB loss | 137 | Dropouts, replugs, a monitor restart during the write, refused access and a monitor that never returns. |
+| Command line | 45 | The custom firmware rules, `install-custom`, `repair`, the guided power cycle and repeated writes. |
+
+We also broke the engine on purpose in ten ways, one at a time: wrong erase order, a released processor after a failed write, a skipped backup comparison, a skipped factory check and others. The tests failed each time.
+
+The image tests hash the boot loader in all seven vendor releases. All seven are identical, `5386154b866963e0f354c37605709d186f5c7eae9432401b1ac63eb80f43885b`, so the write order applies to all four models. That the factory copy in every monitor uses this loader is an assumption. It was only reported for V107.
+
+The simulator models an erase as all zeros and then all ones. Real chips can stop at any mix of bits. None of this has run on a monitor.
+
+### Factory V107
+
 The new [memory-only first-update tests](../tests/test_first_update.c) run the CLI and scaler engine against a simulated registry and flash. They reject a synthetic factory image with the production pin, then substitute its digest in the test translation unit only. The macOS suite requires an original, hash-pinned Beta03 target. It checks authorization, dual reads, snapshot and receipt persistence, reconnect identity and timing, register changes, no erase, first-page order, failed transfers, complete readback and cleanup.
 
 Tests also simulate changed snapshot or receipt contents, unexpected permissions and a register restore that acknowledged the command without restoring the original value. An uncertain first update cannot lead directly to a restart or another write from the app.
+
+The tests also finish a first update with a placeholder serial, a C22018 chip, a hub reset before the planned unplug, a slot left partway through a write and an incomplete length page. They reject a slot with one missing bit that only an erase could restore. Cancel requests during the power-cycle wait stop before any write, and later ones are ignored. After each of the injected transfer failures, the remaining flash contents still qualify for a second run.
 
 Outside the new path, tests reject a different stock D03 target and an unknown target before reaching USB. The first-update tests reject a high or ambiguous initial access register, a lost bit immediately before write enable, and unexpected changes during the planned power cycle.
 
 The transfer-level campaign covers every request from the final JEDEC check through readback of the length page and first payload page. At each request it injects a hard error, a short reply, a lost acknowledgement after the device processed the request and a persistent disconnect. It checks for no subsequent write enable or programming, no erase, confinement to the intended two pages and a cleanup attempt.
 
-The factory length is interpreted as the full package size including the CRC. The owner's actual V107 bytes are unavailable. A different layout, loader, digest, chip or inaccessible serial blocks this path. No new physical validation is claimed.
+The factory length is interpreted as the full package size including the CRC. The owner's actual V107 bytes are unavailable. A different layout, loader, digest or unsupported chip blocks this path. No new physical validation is claimed.
 
 ## 1.0.1 build 16
 
@@ -57,11 +77,12 @@ CLI tests replace native USB transports with memory-only stubs. ASan/UBSan appli
 
 | Route / unit | Current evidence |
 | --- | --- |
-| ES07D03 scaler | Prior user-reported successful physical flash, incorporating corrected chip sizing and sequence |
-| ES07DC9, ES07E30, ES07D02 scaler | Exact stock images/profile logic validated offline; real update sessions not yet documented |
+| ES07D03 scaler | User-reported successful physical flash with an earlier build, before build 17 changed the write order |
+| ES07DC9 scaler and PD | One Beta 3 update and one PD 19.02 update [reported by mxfh](https://github.com/mxfh/spectrum-one-macos-firmware) with another Mac tool, on EF4018 scaler flash and EF3012 hub flash |
+| ES07E30, ES07D02 scaler | Exact stock images/profile logic validated offline; real update sessions not yet documented |
 | VIA hub/PD | Native backend implemented and offline tests passed; real macOS access/update behavior not yet tested |
 | Power-loss factory fallback | Not certified by these tests |
-| Custom firmware behavior improvement | Not included in this stock release |
+| Custom firmware | Accepted offline by the rules above. niklas389 runs modified Beta 3 builds on two ES07D03 with a Linux tool. Not tried with this app |
 
 A prior D03 update does not establish coverage for every revision or original factory image. A final flash readback does not prove boot success, application of secondary components, calibration, wake timing, or improved HDR/refresh transitions.
 
@@ -81,13 +102,13 @@ The arithmetic test also checks every ordered target-byte prefix after the lengt
 
 A torn length of `0xFFFFFFFC` would wrap to zero. The arithmetic cannot tell us whether the chip enters a zeroed state during erase, how the DMA engine handles zero or oversized requests, or what happens if the later CRC fails. Skipping an unnecessary erase and checking the length page immediately could reduce exposure to one scenario. A power cut can still interrupt that page before readback. A completed length page can also describe an incomplete image. The separate first update skips erase, checks each page, avoids duplicate programming and verifies all 8 MiB.
 
-The normal write path erases the first block while the prior length is still present. Erasing the second block can then interrupt the length field itself. The source build keeps this ordering and adds a signature recheck only after matching all-`0xFF` reads. It never uses the result to authorize a write. The CLI and protocol tests cover failed probes, inconsistent reads, partial data, a blocked enable register and cleanup. The flash simulator completes erase in one step. It cannot validate a power cut inside an operation.
+Earlier builds erased the first block while the prior length was still present, so a power cut could leave a slot the loader accepts. Build 17 restores the length page first in every scaler write. See [the write order](ARCHITECTURE.md#write-order). A signature recheck follows matching all-`0xFF` reads and never authorizes a write. The CLI and protocol tests cover failed probes, inconsistent reads, partial data, a blocked enable register and cleanup. The write-session tests add a power cut halfway through an erase.
 
-For release review, check the factory fingerprint, chip ID, usable serial, access timing and cleanup on a recoverable ES07D03. Under uninterrupted power and USB, verify the resulting version, picture, hub and a clean restart. Treat recovery after power loss as unknown. Any future recovery claim would need separate evidence covering incomplete programming, DMA failures and later boot stages.
+For release review, check the factory fingerprint, chip ID, access timing and cleanup on a recoverable ES07D03. Under uninterrupted power and USB, verify the resulting version, picture, hub and a clean restart. Treat recovery after power loss as unknown. Any future recovery claim would need separate evidence covering incomplete programming, DMA failures and later boot stages.
 
 ## Outstanding work
 
-1. Confirm normal macOS IOKit access to the directly paired hub without driver seizure.
+1. Run this app’s hub access, power-cycle prompts, repair and custom route on a real monitor.
 2. Document hub and PD updates on compatible physical units, including backup/readback/restart outcomes.
 3. Document scaler updates on each additional model/controller/flash profile.
 4. Establish original firmware evidence before adding D01/DCA or other targets.

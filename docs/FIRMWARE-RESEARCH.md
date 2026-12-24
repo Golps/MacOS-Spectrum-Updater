@@ -8,11 +8,32 @@ Spectrum's IPS hardware offers a useful platform for display and USB-C research.
 
 The goal is evidence-backed improvement: document how the existing system works, measure a behavior, propose a specific change, and show the result. AI can accelerate that process, but a model's confidence is not a substitute for correct chip/partition identity or observed hardware behavior.
 
-## What this repository currently ships
+## What this repository ships
 
-The public updater installs **unchanged stock vendor firmware** for its recognized IPS profiles. It does not distribute custom scaler, bridge, hub, or PD images. An earlier development image is not offered by the public importer.
+The updater installs unchanged vendor firmware, and modified V108 Beta 3 builds behind a warning. It does not contain or distribute any firmware, vendor or custom.
 
-Keep firmware development distinct from updater development. A better Mac flashing workflow and a better monitor firmware are separate projects with different evidence requirements. We welcome research proposals here; a custom firmware installation route would need a separately reviewed design.
+A better Mac flashing workflow and better monitor firmware are separate projects. Build and publish firmware in its own repository. This app is the tool that installs it.
+
+## Building firmware this app accepts
+
+A custom build is a complete V108 Beta 3 package, 1,344,628 bytes, for the ES07D03, ES07DC9 or ES07E30. The engine compares it with the vendor package.
+
+| Part of the file | Rule |
+| --- | --- |
+| Boot loader, first 64 KiB | Identical to the vendor’s |
+| Package header at `0x10000` | Identical, except the application CRC32 |
+| Standby controller code, `0x10080–0x20080` | May change |
+| Component table | Identical |
+| Main program | May change. It must still unpack, and a shorter stream is padded with zeros to its original length |
+| Data for the monitor’s other chips | Identical |
+| Application CRC32 and whole-file CRC32 | Correct for the new contents |
+| Staged CRC16 of the main program | Ignored. The boot loader does not read it |
+
+`spectrum-updater inspect FILE.bin` checks a build offline and prints `custom, modified Beta03` when it qualifies. The command is inside the app at `Spectrum Updater.app/Contents/MacOS/`.
+
+The tools in [niklas389/dough_es07d03_firmware](https://github.com/niklas389/dough_es07d03_firmware) produce this form, and its documentation lists which patches ran on real hardware. The loader rule is what keeps a bad build recoverable: an unchanged loader still falls back to the factory firmware when the checksum is wrong. It does not help when a build with a correct checksum misbehaves. In that case install vendor firmware again over USB, if the monitor still answers.
+
+Other releases and models need their own pinned layout before the app can accept custom builds of them. Open a proposal with the evidence.
 
 ## Useful research areas
 
