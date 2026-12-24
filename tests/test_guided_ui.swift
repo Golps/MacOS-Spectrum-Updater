@@ -136,16 +136,32 @@ enum GuidedUITests {
                     require(view.primaryButton.isEnabled == prompt.canCancel, "a started write cannot be cancelled")
                     require(view.convert(view.detailsScroll.bounds, from: view.detailsScroll).maxY <= 741, "every write prompt fits with diagnostics")
                 }
+                for note in [UpdateTime.working, UpdateTime.comparing] {
+                    view.present(GuidedPresentation(step: 3, title: "Installing V108 Beta 3", message: "Keep monitor power and USB connected. The picture can go black during maintenance. Wait for the app to finish before disconnecting anything." + note, activity: "Installing the selected firmware · 38% of this step", primaryTitle: "Please Wait…", running: true, progress: 38))
+                    host.layoutSubtreeIfNeeded()
+                    require(view.convert(view.detailsScroll.bounds, from: view.detailsScroll).maxY <= 741, "the time note fits with diagnostics")
+                }
+                // Both links are at hand when they are needed, inside the page.
+                for (link, title) in [(view.findButton, "Find Vendor Firmware"), (view.recoveryButton, "Open Recovery Guide")] {
+                    link.isHidden = false
+                    host.layoutSubtreeIfNeeded()
+                    let rect = view.convert(link.bounds, from: link)
+                    require(link.title == title && rect.minX >= -1 && rect.maxX <= width+1 && rect.width >= 120, "\(title) fits")
+                    require(view.convert(view.detailsScroll.bounds, from: view.detailsScroll).maxY <= 741, "\(title) leaves room for diagnostics")
+                    link.isHidden = true
+                }
                 view.present(.repair(sample, enabled: true))
                 host.layoutSubtreeIfNeeded()
                 require(view.primaryButton.isEnabled && view.primaryButton.title == "Repair with V108 Beta 3", "repair names the firmware it writes")
                 let custom = FirmwareCatalog.custom(sha256: String(repeating: "ab", count: 32))
                 for (shown, loaded) in [(custom, [custom]), (FirmwareCatalog.placeholder, [])] {
                     view.setFirmware(shown, loaded: loaded)
+                    view.findButton.isHidden = shown.isCustom
                     host.layoutSubtreeIfNeeded()
                     require(view.convert(view.detailsScroll.bounds, from: view.detailsScroll).maxY <= 741, "firmware summary fits: \(shown.title)")
                     require(view.firmwareSummary.stringValue.contains(shown.isCustom ? "Not from the vendor" : "Custom builds"), "custom firmware is named as such")
                 }
+                view.findButton.isHidden = true
                 view.setFirmware(sample, loaded: [sample] + FirmwareCatalog.entries.filter { ["hub-06a4", "pd-1902"].contains($0.id) })
                 view.present(GuidedPresentation(step: 3, title: "First update interrupted", message: FactoryStep.recoveryMessage,
                                                 primaryTitle: "Show Backups in Finder", primaryEnabled: true))

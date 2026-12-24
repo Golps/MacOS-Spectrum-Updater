@@ -1,4 +1,4 @@
-SPECTRUM IPS UPDATER 1.0.2 — IMPLEMENTED ROUTES AND VALIDATION LIMITS
+SPECTRUM IPS UPDATER 1.0.3 — IMPLEMENTED ROUTES AND VALIDATION LIMITS
 
 STOCK IMPORT
 No firmware is embedded. Exact size/SHA256 profiles accept original .bin files,
@@ -42,7 +42,8 @@ validated current image, exclusive durable backup and receipt before erase.
 Unknown chip/configuration blocks writes. Preserve factory FW1. Write and check
 the length page before the other erases, verify the complete erase span and
 repeat failed blocks up to three times. Hold the scaler if that fails.
-repair writes stock firmware to a blank or damaged FW2 after checking FW1. Backup restoration is a separate complete-FW2 route.
+repair writes stock firmware to a blank or damaged FW2 after checking FW1.
+replace-unlisted does the same over a complete release outside the catalog. Backup restoration is a separate complete-FW2 route.
 
 First update is an explicit ES07D03 V107 to stock Beta03 operation only.
 Two complete 8 MiB snapshots must match. Require the factory pin, package and

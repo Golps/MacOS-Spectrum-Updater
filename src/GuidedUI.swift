@@ -27,12 +27,12 @@ struct GuidedPresentation: Equatable {
     var cancellable = false // the primary button stays usable while running
 
     static func ready(_ release: FirmwareRelease, enabled: Bool) -> Self {
-        let usb = release.component == .scaler ? "" : " Disconnect USB accessories and power the Mac independently."
+        let usb = release.component == .scaler ? " " + UpdateTime.scaler : " Disconnect USB accessories and power the Mac independently."
         return Self(step: 3, title: "Ready to install \(release.displayVersion)", message: "A verified backup will be saved first. Keep monitor power and USB connected." + usb, primaryTitle: "Install \(release.displayVersion)", primaryEnabled: enabled)
     }
 
     static func repair(_ release: FirmwareRelease, enabled: Bool) -> Self {
-        Self(step: 3, title: "Ready to repair", message: "The update slot has to be written again. The updater checks the monitor’s factory firmware first. Keep monitor power and USB connected.", primaryTitle: "Repair with \(release.displayVersion)", primaryEnabled: enabled)
+        Self(step: 3, title: "Ready to repair", message: "The update slot has to be written again. The updater checks the monitor’s factory firmware first. Keep monitor power and USB connected. \(UpdateTime.scaler)", primaryTitle: "Repair with \(release.displayVersion)", primaryEnabled: enabled)
     }
 
     static func restart(title: String, result: String, scaler: Bool, beta03: Bool = false, enabled: Bool) -> Self {
@@ -51,6 +51,7 @@ final class GuidedUpdaterView: NSView {
     override var isFlipped: Bool { true }
     let firmwarePopup = NSPopUpButton()
     let importButton = NSButton(title: "Choose Firmware File…", target: nil, action: nil)
+    let findButton = NSButton(title: "Find Vendor Firmware", target: nil, action: nil)
     let modelPopup = NSPopUpButton()
     let componentsLabel = GuidedUpdaterView.label("Scaler + HDMI/bridge: choose a vendor package\nUSB hub: choose the vendor hub binary\nUSB-C / PD: choose the vendor PD binary", size: 13)
     let firmwareSummary = GuidedUpdaterView.label("", size: 13)
@@ -62,7 +63,7 @@ final class GuidedUpdaterView: NSView {
     let phaseMessage = GuidedUpdaterView.label("The firmware files are being checked locally. No monitor maintenance commands run at startup.", size: 14)
     let activityLabel = GuidedUpdaterView.label("", size: 12)
     let primaryButton = NSButton(title: "Checking…", target: nil, action: nil)
-    let recoveryButton = NSButton(title: "Use Beta 3 Fallback", target: nil, action: nil)
+    let recoveryButton = NSButton(title: "Open Recovery Guide", target: nil, action: nil)
     let showBackupsButton = NSButton(title: "Show Backups in Finder", target: nil, action: nil)
     let restoreButton = NSButton(title: "Restore Saved Backup", target: nil, action: nil)
     let compareButton = NSButton(title: "Compare Installed Firmware", target: nil, action: nil)
@@ -138,6 +139,8 @@ final class GuidedUpdaterView: NSView {
         addTo(firmwareContent, firmwareName)
         addTo(firmwareContent, firmwareSummary)
         addTo(firmwareContent, componentsLabel)
+        findButton.setAccessibilityHelp("Opens the list of vendor downloads in your browser")
+        addTo(firmwareContent, findButton)
         configureBox(firmwareBox, content: firmwareContent)
         let panels = NSStackView(views: [firmwareBox, actionBox])
         panels.orientation = .horizontal
@@ -222,7 +225,7 @@ final class GuidedUpdaterView: NSView {
         addFullWidth(detailsScroll)
         detailsHeight = detailsScroll.heightAnchor.constraint(equalToConstant: 130)
         detailsHeight.isActive = true
-        for button in [refreshButton, recoveryButton, showBackupsButton, restoreButton, compareButton, copyButton] {
+        for button in [findButton, refreshButton, recoveryButton, showBackupsButton, restoreButton, compareButton, copyButton] {
             button.bezelStyle = .rounded
         }
         applyColors()
@@ -403,7 +406,6 @@ final class GuidedUpdaterView: NSView {
         modelPopup.isEnabled = !state.running
         devicePopup.isEnabled = !state.running
         refreshButton.isEnabled = !state.running
-        recoveryButton.isEnabled = !state.running
         restoreButton.isEnabled = restoreButton.isEnabled && !state.running
         backupPopup.isEnabled = !state.running
         compareButton.isEnabled = !state.running

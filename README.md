@@ -10,7 +10,7 @@
 
 ![macOS 13+](https://img.shields.io/badge/macOS-13%2B-222222?logo=apple)
 ![Apple Silicon and Intel](https://img.shields.io/badge/architecture-Apple_Silicon_%26_Intel-007AFF)
-![Source 1.0.2](https://img.shields.io/badge/source-1.0.2-007AFF)
+![Source 1.0.3](https://img.shields.io/badge/source-1.0.3-007AFF)
 ![MIT license](https://img.shields.io/badge/license-MIT-28A745)
 
 </div>
@@ -44,9 +44,9 @@ Firmware is **not bundled**. This repository distributes the updater and origina
 | Normal scaler update, ES07D03 | One physical update reported with an earlier build of this app, before the write order changed |
 | Scaler (Beta 3) and PD (19.02), ES07DC9 | One physical update of each [reported by mxfh](https://github.com/mxfh/spectrum-one-macos-firmware) with another Mac tool |
 | V108 Beta 3 on a V107 ES07D03 | One physical update [reported by ad-walker](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) with another tool |
-| Factory V107 option, repair, custom firmware, recovery after an interruption, hub and PD updates in this app | Simulation only |
+| Factory V107 option, repair, replacing unlisted firmware, custom firmware, recovery after an interruption, hub and PD updates in this app | Simulation only |
 
-Results from other tools show that the monitors accept these updates. They do not prove this app’s version of the same steps. A supported profile does not cover every unit, factory firmware or flash chip. Unknown installed firmware and hardware are rejected before erase. See [validation and limitations](docs/VALIDATION.md).
+Results from other tools show that the monitors accept these updates. They do not prove this app’s version of the same steps. A supported profile does not cover every unit, factory firmware or flash chip. Unknown hardware is rejected before erase, and installed firmware outside the list needs its own confirmation. See [validation and limitations](docs/VALIDATION.md).
 
 No firmware is written or supplied by this project. Vendor updates do not claim to resolve blackouts, HDR/refresh-rate transitions or wake delays.
 
@@ -77,14 +77,14 @@ A monitor can work from its factory firmware (FW1) while the update slot (FW2) a
 
 Hub **06A4** and PD **0A.89.17.02 / 0A.89.19.02** are catalogued for these profiles, subject to the mandatory controller, installed-scaler, flash, and layout checks. Hardware testing for these routes is outstanding.
 
-**Not supported:** ES07D01, ES07DCA, Spectrum Black OLED models, firmware files other than the listed releases and [modified V108 Beta 3 builds](#custom-firmware), and unrecognized installed scaler releases. The QHD IPS model here is **280 Hz**; Spectrum Black 240 Hz models belong to a different OLED family. [Full compatibility matrix and source references →](docs/COMPATIBILITY.md)
+**Not supported:** ES07D01, ES07DCA, Spectrum Black OLED models, firmware files other than the listed releases and [modified V108 Beta 3 builds](#custom-firmware), and installed scaler firmware with an unknown boot loader. A complete vendor release that is not on the list, such as Beta 2, [can be replaced](docs/UPDATE-GUIDE.md#replace-unlisted-firmware) after an extra warning. The QHD IPS model here is **280 Hz**; Spectrum Black 240 Hz models belong to a different OLED family. [Full compatibility matrix and source references →](docs/COMPATIBILITY.md)
 
 ## Download and open
 
 1. Open [Releases](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest).
 2. Download the macOS ZIP from the release assets and extract it. The Factory V107 option, repair and custom firmware need 1.0.2 or later.
 3. Move **Spectrum Updater.app** to Applications, if desired, and open it.
-4. Obtain the original firmware package appropriate to your monitor. Use the [vendor links and supported file list](docs/FIRMWARE.md).
+4. Obtain the original firmware package appropriate to your monitor. **Find Vendor Firmware** in the app opens the [vendor links and supported file list](docs/FIRMWARE.md).
 5. Follow the [update guide](docs/UPDATE-GUIDE.md).
 
 The published binary is **ad-hoc signed, not Apple-notarized**. macOS may ask you to approve it in System Settings → Privacy & Security → Open Anyway after an initial launch attempt. There is no need to disable system security globally. Alternatively, [build the app from source](docs/BUILDING.md).

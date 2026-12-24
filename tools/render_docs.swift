@@ -32,6 +32,8 @@ import AppKit
                 view.setConnections(index == 1 ? [] : ["Spectrum monitor"], selectedIndex: index == 1 ? nil : 0)
                 view.setBackupHint(connected: index != 1, unique: false, available: false)
                 view.restoreButton.isEnabled = false
+                view.findButton.isHidden = index != 1
+                view.recoveryButton.isHidden = index != 7
                 let verified = "The selected vendor firmware passed write and readback verification."
                 if index > 1 { view.appendLog(.init(text: "Firmware integrity checks passed", tone: .success)) }
                 if index >= 4 {

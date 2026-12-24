@@ -55,6 +55,7 @@ static int validate_vendor(const uint8_t *d,size_t n,sp_image *o,char *e,size_t 
     return 0;
 }
 static bool pinned(const uint8_t *d,size_t n,const char *expected){char h[65];sp_sha256(d,n,h);return !strcmp(h,expected);}
+bool sp_stock_loader(const uint8_t *d,size_t n){return d&&n>=SP_BLOCK&&pinned(d,SP_BLOCK,SP_BETA03_LOADER_SHA256);}
 /* A modified Beta03, as built by tools such as niklas389's es07fw.py. Only the
  * main program and the standby controller code may differ. The loader, header,
  * component table and component data stay byte-identical to stock, so the boot

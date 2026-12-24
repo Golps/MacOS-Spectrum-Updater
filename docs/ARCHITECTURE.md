@@ -58,6 +58,8 @@ At every step either the length word is right and the image fails its CRC, or th
 
 `repair` is a separate command for an FW2 slot without a valid image. It requires a complete FW1 image. When FW1 is a known release, it must fit the model on the label. The damaged slot is saved with a receipt marked `restorable: false`.
 
+`replace-unlisted` writes stock firmware over a complete vendor container whose hash is not in the catalog. Its first block must be the common boot loader. FW1 must pass the same checks as for a repair, because the installed image cannot name its model. The label confirmation and its own acknowledgement are mandatory, and the full slot is backed up first.
+
 `install-custom` takes a modified Beta 3 only. `image.c` pins the loader, the header without its application CRC, the component table and the component data to the vendor’s hashes, checks both CRCs and unpacks the main program. The ordinary install and restore commands never accept such a file. [Rules for custom builds](FIRMWARE-RESEARCH.md#building-firmware-this-app-accepts)
 
 ### First update from factory V107

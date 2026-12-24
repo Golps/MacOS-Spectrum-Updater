@@ -1,4 +1,4 @@
-SPECTRUM IPS UPDATER 1.0.2 — macOS 13+, Apple Silicon / Intel
+SPECTRUM IPS UPDATER 1.0.3 — macOS 13+, Apple Silicon / Intel
 
 1. Connect the monitor's USB data cable directly to your Mac. In the monitor's
    Select USB hub source setting, select that upstream port. For hub/PD updates,
@@ -7,7 +7,8 @@ SPECTRUM IPS UPDATER 1.0.2 — macOS 13+, Apple Silicon / Intel
 2. Open Spectrum Updater.app. Select the model printed on your monitor's label.
    The app detects the USB connection automatically. With multiple monitors,
    select the intended connection. Detection alone does not establish its model.
-3. Choose the original vendor ZIP, firmware .bin, or USB installer .exe. ZIPs
+3. Choose the original vendor ZIP, firmware .bin, or USB installer .exe.
+   Find Vendor Firmware opens the list of downloads. ZIPs
    are unpacked automatically. A USB package loads both hub and PD files.
    The Windows installer is never executed. Firmware is not bundled with the app.
 4. Review the component, continue to Install and confirm the physical label
@@ -41,6 +42,14 @@ If the update slot (FW2) appears blank, normal installation stops before saving 
 scaler backup or erasing anything. That can be normal on a monitor that was
 never updated. The app then offers a repair with the vendor file you loaded.
 It first checks that the factory firmware is complete (simulation only).
+
+If the monitor runs a vendor release this app does not know, such as Beta 2,
+the first attempt stops before writing. Install again after the power cycle and
+confirm the extra warning. You cannot go back to that release (simulation only).
+
+A scaler update takes about 30 minutes. One chime means the app needs you.
+Three chimes mean the operation has ended. If the Spectrum is your only screen
+it can go black, so keep the Mac's sound on and not on the monitor.
 
 Custom firmware (simulation only)
 Modified V108 Beta 3 builds can be installed after two warnings and typing
@@ -92,7 +101,7 @@ Update guide https://github.com/Golps/MacOS-Spectrum-Updater/blob/main/docs/UPDA
 Compatibility https://github.com/Golps/MacOS-Spectrum-Updater/blob/main/docs/COMPATIBILITY.md
 No monitor operation is performed merely by opening the app or reading this guide.
 
-UI revision — build 17
+UI revision — build 18
 The entire workflow fits on one page; only the diagnostics log scrolls.
 Connection polling updates the screen only when the connection changes.
 The flat step indicator uses a progress line and completion checks, without button backgrounds.

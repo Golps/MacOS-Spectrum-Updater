@@ -5,7 +5,7 @@ on:
       tag:
         description: Release tag to create at the selected source commit
         required: true
-        default: v1.0.2
+        default: v1.0.3
         type: string
 
 jobs:
@@ -27,7 +27,7 @@ jobs:
           python3 - <<'PYCODE'
           import os, re
           if not re.fullmatch(r'v\d+\.\d+(?:\.\d+)?', os.environ['RELEASE_TAG']):
-              raise SystemExit('Use a release tag such as v1.0.2')
+              raise SystemExit('Use a release tag such as v1.0.3')
           PYCODE
       - name: Download exact vendor test fixtures
         run: python3 tools/fetch_test_fixtures.py

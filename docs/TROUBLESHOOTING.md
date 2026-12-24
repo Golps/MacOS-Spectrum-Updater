@@ -36,7 +36,11 @@ Open the lid and keep it open during the update. The monitor goes dark while it 
 
 Use the model on the physical label. Do not try another model to make the file pass. Shared release compatibility is explicit in the catalog; the app does not infer it from similar names.
 
-If the installed scaler image is an unrecognized older factory release, the engine can reject it even when the selected target file and physical model appear appropriate. Report that exact version and public firmware reference instead of bypassing the installed-profile check.
+If the monitor runs a complete release that the app does not know, such as Beta 2, the app offers to [replace it](UPDATE-GUIDE.md#replace-unlisted-firmware). If it still refuses, report the exact version shown on the monitor and the log instead of bypassing the check.
+
+## The screen is black and I can’t see the app
+
+This can happen when the Spectrum is the Mac’s only screen. Leave power and USB connected and wait. A scaler update takes about 30 minutes. One chime means the app needs you, usually to reconnect the USB cable or for a power cycle. After three chimes the operation has ended: unplug the monitor’s DC power for 10 seconds and reconnect it. If you hear nothing, connect another screen before you unplug anything.
 
 ## FW2 appears blank
 
