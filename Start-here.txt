@@ -1,4 +1,4 @@
-SPECTRUM IPS UPDATER 1.0.1 — macOS 13+, Apple Silicon / Intel
+SPECTRUM IPS UPDATER 1.0.2 — macOS 13+, Apple Silicon / Intel
 
 1. Connect the monitor's USB data cable directly to your Mac. In the monitor's
    Select USB hub source setting, select that upstream port. For hub/PD updates,
@@ -14,7 +14,11 @@ SPECTRUM IPS UPDATER 1.0.1 — macOS 13+, Apple Silicon / Intel
    when prompted. Check the model, component and version before confirming.
    The tool checks the installed scaler/profile and, for USB updates, the paired hub controller,
    chip and shared-flash layout. It saves a durable verified backup before erase.
-   Keep the Mac awake, with power and USB connected, until it finishes.
+   Keep the Mac awake and a MacBook lid open, with power and USB connected,
+   until it finishes. If the USB cable drops out, plug it back in and the
+   update continues. After a power cut the monitor should start from its
+   factory firmware, but no monitor has confirmed this. Open the app again
+   and use Review Repair. Keep the private backup and log.
 5. Follow the 10-second DC power-cycle instruction. If a scaler update shows
    Processing update, wait for it to finish and power-cycle once more.
 6. Check the version on the monitor. You can close the app or choose another
@@ -33,6 +37,38 @@ coverage is in the compatibility guide linked below. Unrecognized
 installed firmware or hardware stops before erase. ES07DCA has no verified
 release profile in this build; OLED models use different routes and are excluded.
 
+If the update slot (FW2) appears blank, normal installation stops before saving a
+scaler backup or erasing anything. That can be normal on a monitor that was
+never updated. The app then offers a repair with the vendor file you loaded.
+It first checks that the factory firmware is complete (simulation only).
+
+Custom firmware (simulation only)
+Modified V108 Beta 3 builds can be installed after two warnings and typing
+CUSTOM. A bad build can leave the monitor unable to start. To go back, choose
+the original vendor file and install it.
+
+First update from factory V107 (simulation only)
+Only for a physical ES07D03 showing V107, using the original V108 Beta 3.
+Choose Factory V107... at review only if you understand the risk. Use a
+separately powered Mac with a built-in or second screen. You need one direct
+connection, the exact factory image, a supported flash chip and a blank FW2
+slot, or one left by an earlier Factory V107 attempt that stopped early.
+Allow about 70 minutes. Expect the unplug prompt after about 30. A sound plays.
+The 8 MiB snapshot is private evidence. Restore cannot use it.
+Unplug the monitor's DC cable ONLY at the dedicated prompt. Leave USB connected.
+Wait for Reconnect monitor DC now. Reconnect once. Writing starts automatically
+if all checks pass. Never unplug either cable during writing or verification.
+Restart again only after the app confirms success and asks you to do so.
+If writing stops early, keep power and USB connected if possible and seek
+recovery guidance before restarting. The monitor may be unable to start.
+If it does start and still shows V107, choose Factory V107... again to finish.
+
+Thanks to ad-walker for the V107 report and proposed sequence, and to mxfh and
+niklas389 for their published work on these monitors. This option
+skips erases and writes and verifies the length page first. See issues 3 and 4.
+https://github.com/Golps/MacOS-Spectrum-Updater/issues/3
+https://github.com/Golps/MacOS-Spectrum-Updater/issues/4
+
 Use Show Backups in Finder to view the local backup folder.
 To revert, choose the compatible original vendor firmware file for that component.
 Matching scaler backups can be restored when the connection has a unique serial.
@@ -41,10 +77,10 @@ not automatically restore an entire USB chip or identify a unit by its USB port.
 Many monitors use a placeholder serial, so device-specific backup restore is then
 unavailable. Existing backups are preserved outside this release folder.
 
-The scaler route incorporates the earlier ES07D03 chip/sequence fixes tested on
+The normal scaler route incorporates earlier ES07D03 fixes tested on
 one monitor. Hub/PD routes passed offline simulation; physical macOS USB hub
 access and updates on other units have not yet been tested. This is not a claim
-of hardware certification or a fix for blackouts/wake behavior: firmware is stock.
+of hardware certification or a fix for blackouts/wake behavior.
 
 The app is locally signed, not Apple-notarized. If macOS cannot verify its
 publisher, try opening it, then use System Settings > Privacy & Security >
@@ -56,7 +92,7 @@ Update guide https://github.com/Golps/MacOS-Spectrum-Updater/blob/main/docs/UPDA
 Compatibility https://github.com/Golps/MacOS-Spectrum-Updater/blob/main/docs/COMPATIBILITY.md
 No monitor operation is performed merely by opening the app or reading this guide.
 
-UI revision — build 16
+UI revision — build 17
 The entire workflow fits on one page; only the diagnostics log scrolls.
 Connection polling updates the screen only when the connection changes.
 The flat step indicator uses a progress line and completion checks, without button backgrounds.

@@ -9,6 +9,7 @@ static uint16_t be16(const uint8_t *p){return (uint16_t)((p[0]<<8)|p[1]);}
 static uint16_t le16(const uint8_t *p){return (uint16_t)(p[0]|(p[1]<<8));}
 static uint8_t crc8(const uint8_t *p,size_t n){uint8_t c=0;for(size_t i=0;i<n;i++){c^=p[i];for(unsigned b=0;b<8;b++)c=(uint8_t)((c<<1)^((c&0x80)?7:0));}return c;}
 static uint16_t usb_crc(const uint8_t *p,size_t n){uint16_t c=0xffff;for(size_t i=0;i<n;i++){c^=p[i];for(unsigned b=0;b<8;b++)c=(uint16_t)((c>>1)^((c&1)?0xa001:0));}return (uint16_t)(c^0xffff);}
+static bool all_ff(const uint8_t *p,size_t n){for(size_t i=0;i<n;i++)if(p[i]!=0xff)return false;return true;}
 static int fail(char *e,size_t z,const char *message){snprintf(e,z,"%s",message);return -1;}
 static uint32_t hdr_addr(const uint8_t *h){return be16(h+4)|((uint32_t)h[12]<<16);}
 static uint32_t hdr_size(const uint8_t *h){return be16(h+6)|((uint32_t)h[13]<<16);}
@@ -27,12 +28,20 @@ int sp_vli_validate(const uint8_t *d,size_t n,sp_vli_image *out,char *err,size_t
     }
     return fail(err,z,"Unknown USB firmware. Only exact cataloged vendor hub/PD binaries are accepted.");
 }
+/* sp_vli_program writes the first chunk of the PD image last. Until then it
+ * is blank while later sectors hold data. Only that state may be finished. */
+static bool unfinished_pd(const uint8_t *pd,const uint8_t *file){
+    for(unsigned i=0;i<32;i++)if((pd[i]&file[i])!=file[i])return false;
+    return !all_ff(pd+SP_VLI_SECTOR,SP_VLI_PD_BYTES-SP_VLI_SECTOR);
+}
 int sp_vli_plan(const uint8_t *saved,size_t capacity,const uint8_t *file,size_t n,uint8_t *planned,sp_vli_image *info,char *err,size_t z){
     if(!saved||!planned||saved==planned||capacity<0x40000||capacity>0x100000||(capacity&(capacity-1)))return fail(err,z,"Unsupported shared-SPI backup geometry.");
     if(sp_vli_validate(file,n,info,err,z))return -1;
     const uint8_t *root=saved;
     if(!valid_header(root))return fail(err,z,"Factory hub header is invalid. No blind recovery or erase is permitted.");
-    if(!pd_header(saved+SP_VLI_PD_BASE)||usb_crc(saved+SP_VLI_PD_BASE,SP_VLI_PD_BYTES-2)!=le16(saved+SP_VLI_PD_BASE+SP_VLI_PD_BYTES-2))return fail(err,z,"Installed VL103 image/CRC is not a supported shared-SPI layout. Nothing erased.");
+    const uint8_t *pd=saved+SP_VLI_PD_BASE;
+    bool pd_valid=pd_header(pd)&&usb_crc(pd,SP_VLI_PD_BYTES-2)==le16(pd+SP_VLI_PD_BYTES-2);
+    if(!pd_valid&&!(info->kind==SP_VLI_PD&&unfinished_pd(pd,file)))return fail(err,z,"Installed VL103 image/CRC is not a supported shared-SPI layout. Nothing erased.");
     /* Legacy PD area must not masquerade as a second active partition. */
     if(le16(saved+0x14007)==0x2109)return fail(err,z,"Ambiguous legacy and current PD layouts. Nothing erased.");
     if(root[29]==0x80){const uint8_t *h=saved+0x1000;uint32_t a=hdr_addr(h),b=hdr_size(h);
@@ -90,10 +99,17 @@ int sp_vli_begin(sp_vli_session *s){
     if(reg_read(s,0xf88c,&version)||reg_read(s,0xf88e,&id1)||reg_read(s,0xf88f,&id2)||reg_read(s,0xf651,&pkg))return -1;
     if(version!=0xf0||id1!=0x18||id2!=0x35||((pkg>>1)&7)!=0)return fail(s->error,sizeof s->error,"Hub is not the supported VL822Q7 silicon. Nothing erased.");
     for(unsigned i=0;i<4;i++){if(reg_read(s,regs[i],s->registers+i))return -1;s->register_saved[i]=true;uint8_t value=s->registers[i];value=i==3?(uint8_t)(value|8):(uint8_t)(value&(i==0?0x77:i==1?0xfc:0xf9));if(reg_write(s,regs[i],value))return -1;}
-    uint8_t id[4]={0};if(req(s,0xc0,0xc8,0x9f,0,id,4))return -1;memcpy(s->jedec,id,3);
-    /* Standard 4-KiB sector/page geometry only. Other SPI variants are rejected. */
-    bool maker=(id[0]==0xc2&&id[1]==0x20)||(id[0]==0xef&&(id[1]==0x30||id[1]==0x40));
-    if(!maker||id[2]<0x12||id[2]>0x14){snprintf(s->error,sizeof s->error,"Shared-SPI JEDEC %02X%02X%02X has no supported 4-KiB profile. Nothing erased.",id[0],id[1],id[2]);return -1;}
+    /* C1 is the form mxfh used on a real monitor (it returned EF3012). C8 is
+       the length-dependent form in fwupd. Both only read the chip ID. */
+    static const uint8_t forms[]={0xc1,0xc8};uint8_t id[4]={0};bool known=false;
+    for(unsigned i=0;!known&&i<sizeof forms;i++){
+        memset(id,0,sizeof id);
+        if(req(s,0xc0,forms[i],0x9f,0,id,4)){if(i+1==sizeof forms)return -1;continue;}
+        /* Standard 4-KiB sector/page geometry only. Other SPI variants are rejected. */
+        known=((id[0]==0xc2&&id[1]==0x20)||(id[0]==0xef&&(id[1]==0x30||id[1]==0x40)))&&id[2]>=0x12&&id[2]<=0x14;
+    }
+    s->error[0]=0;memcpy(s->jedec,id,3);
+    if(!known){snprintf(s->error,sizeof s->error,"Shared-SPI JEDEC %02X%02X%02X has no supported 4-KiB profile. Nothing erased.",id[0],id[1],id[2]);return -1;}
     s->capacity=1u<<id[2];if(idle(s))return -1;s->ready=true;return 0;
 }
 int sp_vli_finish(sp_vli_session *s){
@@ -114,24 +130,44 @@ int sp_vli_read(sp_vli_session *s,uint32_t start,uint8_t *data,size_t n,sp_progr
     if(!s->ready||!data||start>s->capacity||n>s->capacity-start)return fail(s->error,sizeof s->error,"Shared-SPI read outside the identified flash.");
     for(size_t done=0;done<n;){uint16_t amount=(uint16_t)((n-done)>32?32:n-done);uint32_t a=start+(uint32_t)done;if(req(s,0xc0,0xc4,addr_value(a,3),addr_index(a),data+done,amount))return -1;done+=amount;if(progress&&(done%4096==0||done==n))progress(ctx,"Reading",(uint32_t)done,(uint32_t)n);}return 0;
 }
+/* The transfers worked but the flash holds something else. */
+#define RETRY 1
 static int wren(sp_vli_session *s){s->write_attempted=true;if(req(s,0x40,0xd1,6,0,NULL,0))return -1;uint8_t v;if(status(s,&v))return -1;if(v!=2)return fail(s->error,sizeof s->error,"SPI write-enable did not latch cleanly. Nothing further written.");return 0;}
-static bool all_ff(const uint8_t *p,size_t n){for(size_t i=0;i<n;i++)if(p[i]!=0xff)return false;return true;}
 static int write32(sp_vli_session *s,uint32_t a,const uint8_t *p){
     if(all_ff(p,32))return 0;
     if(wren(s)||req(s,0x40,0xd4,addr_value(a,2),addr_index(a),(void *)p,32))return -1;
     s->io.sleep_ms(s->io.context,1);if(idle(s))return -1;uint8_t check[32];if(sp_vli_read(s,a,check,32,NULL,NULL))return -1;
-    if(memcmp(check,p,32))return fail(s->error,sizeof s->error,"Shared-SPI programmed chunk failed readback.");return 0;
+    if(memcmp(check,p,32)){fail(s->error,sizeof s->error,"Shared-SPI programmed chunk failed readback.");return RETRY;}return 0;
+}
+static int write_sector(sp_vli_session *s,uint32_t a,const uint8_t *after,bool defer_first){
+    uint8_t check[SP_VLI_SECTOR];int rc;
+    if(wren(s)||req(s,0x40,0xd4,addr_value(a,0x20),addr_index(a),NULL,0)||idle(s))return -1;
+    if(sp_vli_read(s,a,check,sizeof check,NULL,NULL))return -1;
+    if(!all_ff(check,sizeof check)){fail(s->error,sizeof s->error,"Shared-SPI sector did not erase completely.");return RETRY;}
+    /* Boot/header entry chunk is the last programmed chunk in each sector. */
+    for(unsigned offset=32;offset<SP_VLI_SECTOR;offset+=32)if((rc=write32(s,a+offset,after+offset)))return rc;
+    if(!defer_first&&(rc=write32(s,a,after)))return rc;
+    if(sp_vli_read(s,a,check,sizeof check,NULL,NULL))return -1;
+    if((defer_first&&!all_ff(check,32))||(!defer_first&&memcmp(check,after,32))||memcmp(check+32,after+32,sizeof check-32)){
+        fail(s->error,sizeof s->error,"Shared-SPI sector readback differs.");return RETRY;
+    }
+    return 0;
+}
+/* A sector that does not read back correctly is erased and written again, up
+ * to three times. A failed USB request is never repeated. */
+static int sector_checked(sp_vli_session *s,uint32_t a,const uint8_t *after,bool defer_first){
+    for(unsigned attempt=1;;attempt++){
+        int rc=write_sector(s,a,after,defer_first);
+        if(rc<=0)return rc;
+        if(attempt==3)return -1;
+        s->error[0]=0;
+    }
 }
 static int sector(sp_vli_session *s,uint32_t a,const uint8_t *before,const uint8_t *after,bool defer_first,sp_progress p,void *ctx,uint32_t ordinal,uint32_t total){
     uint8_t check[SP_VLI_SECTOR];if(sp_vli_read(s,a,check,sizeof check,NULL,NULL))return -1;
     if(memcmp(before,check,sizeof check))return fail(s->error,sizeof s->error,"Shared SPI changed since its backup. Nothing further erased.");
-    if(wren(s)||req(s,0x40,0xd4,addr_value(a,0x20),addr_index(a),NULL,0)||idle(s))return -1;
-    if(sp_vli_read(s,a,check,sizeof check,NULL,NULL))return -1;if(!all_ff(check,sizeof check))return fail(s->error,sizeof s->error,"Shared-SPI sector did not erase completely.");
     if(p)p(ctx,"Erasing",ordinal+1,total);
-    /* Boot/header entry chunk is the last programmed chunk in each sector. */
-    for(unsigned offset=32;offset<SP_VLI_SECTOR;offset+=32)if(write32(s,a+offset,after+offset))return -1;
-    if(!defer_first&&write32(s,a,after))return -1;
-    if(sp_vli_read(s,a,check,sizeof check,NULL,NULL))return -1;if((defer_first&&(!all_ff(check,32)||memcmp(check+32,after+32,sizeof check-32)))||(!defer_first&&memcmp(check,after,sizeof check)))return fail(s->error,sizeof s->error,"Shared-SPI sector readback differs.");
+    if(sector_checked(s,a,after,defer_first))return -1;
     if(p)p(ctx,"Programming",ordinal+1,total);return 0;
 }
 int sp_vli_program(sp_vli_session *s,const uint8_t *saved,const uint8_t *planned,size_t n,sp_progress p,void *ctx){
@@ -161,7 +197,9 @@ int sp_vli_program(sp_vli_session *s,const uint8_t *saved,const uint8_t *planned
         bool root_header=!pd_changed&&memcmp(saved,planned,SP_VLI_SECTOR)!=0;
         uint32_t data_sectors=(end-first)/SP_VLI_SECTOR,total=data_sectors+update_header+root_header;
         for(uint32_t a=first;a<end;a+=SP_VLI_SECTOR)if(sector(s,a,saved+a,planned+a,a==first,p,ctx,(a-first)/SP_VLI_SECTOR,total))return -1;
-        if(write32(s,first,planned+first))return -1;
+        int entry=write32(s,first,planned+first);
+        if(entry<0||(entry&&sector_checked(s,first,planned+first,false)))return -1;
+        s->error[0]=0;
         if(!pd_changed){
             if(memcmp(saved+0x1000,planned+0x1000,SP_VLI_SECTOR)&&sector(s,0x1000,saved+0x1000,planned+0x1000,false,p,ctx,data_sectors,total))return -1;
             if(memcmp(saved,planned,SP_VLI_SECTOR)&&sector(s,0,saved,planned,false,p,ctx,data_sectors+update_header,total))return -1;

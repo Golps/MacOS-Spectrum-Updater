@@ -1,4 +1,4 @@
-SPECTRUM IPS UPDATER 1.0.1 — IMPLEMENTED ROUTES AND VALIDATION LIMITS
+SPECTRUM IPS UPDATER 1.0.2 — IMPLEMENTED ROUTES AND VALIDATION LIMITS
 
 STOCK IMPORT
 No firmware is embedded. Exact size/SHA256 profiles accept original .bin files,
@@ -23,7 +23,9 @@ installed scaler image. Shared images establish compatibility, not a unique
 physical model identity. Older factory versions outside the catalog are rejected;
 this is not a generic arbitrary-binary flasher. The two previous custom ES07D03
 hashes are recognized only as installed images to permit migration to stock.
-Modified images cannot be installed by this public tool.
+A modified Beta03 can be installed only through install-custom. Its loader,
+header, component table and component data must be stock, and both CRC32
+values must be right.
 
 ES07DCA appears in historical vendor documentation, but no original dedicated
 firmware or confirmed cross-model update authorization was obtained. Its writes
@@ -31,13 +33,26 @@ are excluded. ES07D01 is not a supported release profile. No OLED routes are
 implemented. Do not represent this version as supporting every Spectrum SKU.
 
 SCALER / INCLUDED HDMI-BRIDGE
-MST9U4 FW2: 0x400000–0x800000. Supported Macronix C22017 (8 MiB), C22018
-(16 MiB); the firmware window stays 4 MiB on both. Complete corrected vendor
+MST9U4 FW2: 0x400000–0x800000. Supported Macronix C22017 (8 MiB) and C22018
+(16 MiB), Winbond EF4017 and EF4018; the window stays 4 MiB on all of them. Complete corrected vendor
 ISP sequence; strict packet lengths; bounded retries only for acknowledged
-setup mismatches; no retry of failed USB requests. Two identical full reads,
+setup mismatches. After a USB failure during a write, open the same monitor
+again and continue with the blocks that differ. Two identical full reads,
 validated current image, exclusive durable backup and receipt before erase.
-Unknown chip/configuration blocks writes. Preserve factory FW1; verify the
-complete erase span. Backup restoration is a separate complete-FW2 route.
+Unknown chip/configuration blocks writes. Preserve factory FW1. Write and check
+the length page before the other erases, verify the complete erase span and
+repeat failed blocks up to three times. Hold the scaler if that fails.
+repair writes stock firmware to a blank or damaged FW2 after checking FW1. Backup restoration is a separate complete-FW2 route.
+
+First update is an explicit ES07D03 V107 to stock Beta03 operation only.
+Two complete 8 MiB snapshots must match. Require the factory pin, package and
+application checksums, an identical 64 KiB loader and a supported chip. FW2 must
+be all-FF or a prefix of its own unfinished write that needs no erase.
+Sync a private non-restorable snapshot and receipt. After a prompted DC cycle,
+check the single bridge identity, enable access before the next bulk read,
+and compare the entire flash against the snapshot. No erase. Program the page
+at 0x410000 first, verify immediately, then check each page and all 8 MiB.
+Simulated only. Steady power and USB are required. Recovery is unknown.
 
 Included secondary components are flashed as bytes in the unchanged scaler
 container, then applied by the monitor on restart. No standalone HDMI image is
@@ -50,7 +65,8 @@ Separate native VIA vendor-control SPI backend, not the MStar engine.
 The selected 2109:8886 billboard must have a directly paired 2109:2822 USB2
 hub ancestor in the macOS registry; arbitrary VIA hubs or placeholder serials
 cannot select a target. Opening uses a normal IOKit client, no driver seizure,
-kext, root helper or privilege escalation. If the OS refuses access, it stops.
+kext, root helper or privilege escalation. The hub accepts control requests
+while macOS holds it, so a refused exclusive open does not stop the session.
 An installed scaler check is read-only and runs before opening shared USB SPI.
 
 Runtime silicon: VL822Q7 (F88C=F0, F88E=18, F88F=35, F651 package=0).
@@ -94,7 +110,7 @@ a reviewed recovery procedure rather than a guessed chip rewrite.
 Visible logs omit paths and commands, show semantic success/error colors with text
 markers, and follow incoming lines only when the reader is already at the bottom.
 The main connection name is Spectrum monitor; controller names remain in logs.
-The app holds a macOS idle-sleep assertion during maintenance.
+The app holds macOS system and display idle-sleep assertions during maintenance.
 UI imports remain private temporary snapshots and are removed on normal quit.
 Installed versions need a DC power cycle. The information screen reports scaler;
 hub/PD may appear separately. Optional component comparisons read the bytes

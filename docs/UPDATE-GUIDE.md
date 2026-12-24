@@ -2,22 +2,25 @@
 
 [← README](../README.md) · [Compatibility](COMPATIBILITY.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
-This guide covers the **stock updater**, version 1.0.1, build 16. It does not describe installing custom firmware. The ES07D03 scaler route has a reported successful hardware update; hub/PD and the other model units still need physical validation.
+This guide covers source version 1.0.2, build 17. A normal ES07D03 scaler update has been reported on hardware with an earlier build, before the write order changed. The Factory V107 option, repairs, custom firmware, hub and PD updates, and other monitor models still need physical validation with this app.
 
 ## Before you begin
 
 - A Mac running **macOS 13 or later**, Apple Silicon or Intel.
 - A model listed in [Compatibility](COMPATIBILITY.md). Read the model on the physical monitor label; the USB product name is not its model.
-- A known original vendor firmware package. A file with a familiar filename is not enough: the app accepts its exact bytes/hash.
-- Stable monitor power and Mac power. For hub/PD, power the Mac independently of the monitor's PD port.
+- A known original vendor firmware package. A file with a familiar filename is not enough: the app accepts its exact bytes/hash. The exception is a [custom build](#custom-firmware) of V108 Beta 3.
+- **MacBook lid open.** With the lid closed, macOS sleeps when the monitor goes dark. The app refuses to start.
+- Stable monitor power and Mac power. For Factory V107, hub or PD updates, power the Mac independently of the monitor's PD port.
 - A direct USB upstream **data** connection. A video-only HDMI/DisplayPort cable cannot carry the updater's USB commands.
 - Time to leave the operation uninterrupted and complete the power-cycle instructions.
+
+**A power loss while writing can leave the monitor unable to start.** The design should leave the factory firmware in charge, but no monitor has confirmed that. Start only when the Mac and monitor can stay powered and the USB connection is stable. [Read the interruption guidance](RECOVERY.md#if-power-or-usb-is-lost).
 
 For hub/PD, prefer USB-B for data and HDMI/DisplayPort for video, and disconnect USB storage and accessories downstream of the monitor. Keep the monitor's DC power connected throughout writing.
 
 ## 1. Download and open the app
 
-Download [Spectrum-Updater-1.0.1-macOS.zip](https://github.com/Golps/MacOS-Spectrum-Updater/releases/download/v1.0.1/Spectrum-Updater-1.0.1-macOS.zip), extract it and open **Spectrum Updater.app**. You can also [build from source](BUILDING.md).
+Use the versioned macOS ZIP on [Releases](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest), extract it and open **Spectrum Updater.app**. The Factory V107 option, repair and custom firmware need 1.0.2 or later. To build it yourself, see [Building](BUILDING.md).
 
 The binary is ad-hoc signed and is not notarized by Apple. If macOS prevents opening it, first try to open it normally, then check System Settings → Privacy & Security for **Open Anyway**. The exact prompt depends on the macOS version and quarantine state. Building from source is another option.
 
@@ -54,19 +57,60 @@ USB discovery reads the macOS registry. It does not enter ISP mode or read/modif
 
 ![Ready to install screen](assets/03-ready-dark.png)
 
-Click **Install** for the selected component and read the confirmation. For scaler firmware, the app first asks you to type the model from the monitor’s physical label. This is intentionally independent of the model selected in the app: some stock scaler images are shared by multiple physical models, so installed firmware alone cannot always identify the label uniquely. The following dialog shows the model, component, version and available physical test evidence. Check these before choosing **Back Up and Install**.
+Click **Install** for the selected component and read the confirmation. For scaler firmware, the app first asks you to type the model from the monitor’s physical label. This is intentionally independent of the model selected in the app: some stock scaler images are shared by multiple physical models, so installed firmware alone cannot always identify the label uniquely. The following dialog shows the model, component, version and available physical test evidence. For a normal update, check these before choosing **Back Up and Install**. For an ES07D03 showing V107, read the [separate first-update requirements](#factory-v107-first-update) before confirming either option.
 
-After confirmation, the engine:
+A normal installation follows these steps.
 
-1. Acquires the shared operation lock and holds a macOS idle-sleep assertion.
+1. Acquires the shared operation lock and keeps the Mac and its display awake.
 2. Checks the selected model against recognized installed scaler firmware. When the installed image is shared across model profiles and the target narrows compatibility, the engine also requires the matching physical-label confirmation before erase.
 3. Identifies supported flash/controller geometry and, for hub/PD, the directly paired USB controller and shared-flash layout.
 4. Reads the required flash contents twice and checks that they match.
 5. Creates an exclusive, durable backup and receipt and verifies the backup.
-6. Erases only the permitted region/sectors, programs the component, and performs readback verification.
+6. Erases only the permitted region/sectors, programs the component, and performs readback verification. Blocks that do not verify are written again, up to three passes.
 7. Ends the hardware session and tells you what to do next.
 
 An unknown image, incompatible profile, unsupported chip/layout, protected SPI status, failed transfer, or failed backup check stops the operation. Rejected pre-write checks do not justify bypassing the model or geometry restrictions.
+
+### Prompts you may see during a scaler update
+
+| Prompt | What to do |
+| --- | --- |
+| **Unplug monitor DC power** | The running firmware refused flash access. Nothing has been written. Unplug only the DC cable and follow the next prompts, or choose **Cancel**. |
+| **Reconnect the USB cable** | USB dropped out while writing. Leave monitor power on and plug USB back into the same port within 10 minutes. The update continues. |
+| **Power cycle the monitor** | The monitor restarted during the write. Unplug DC for 10 seconds and reconnect it. The update continues. |
+
+A sound plays when you need to act.
+
+### Factory V107 first update
+
+This is a **separate, simulation-tested route**. Only consider it if the physical label says **ES07D03**, Information shows **V107**, and you have the original **V108 Beta 3 (1169-E771)**. Normal installation and Restore will stop on a blank update slot. For a failed normal update, use [the repair](#repair-the-update-slot) instead. It can finish its own interrupted write.
+
+Allow about 70 minutes. Reading the chip is slow: expect about 30 minutes before the unplug prompt and about 15 more after reconnecting before the first write. These are estimates from a [published read speed](https://github.com/niklas389/dough_es07d03_firmware/blob/main/docs/flash-reference.md) on Linux.
+
+1. Use a separately powered Mac with an internal display or a second screen. Connect only one Spectrum, directly. Leave the data cable in place. The paired USB bridge is required. A placeholder serial is fine.
+2. After typing the physical label, choose **Factory V107…**. Review the warning. **Cancel** is the default. **Check V107 and Install** authorizes the update to start after the planned restart if every check passes.
+3. Keep power connected while two full reads are compared. The app checks the exact factory image, loader, update slot and chip. It saves a private 8 MiB snapshot and receipt in **Show Backups in Finder → Factory**. This is evidence for diagnosis. Restore cannot return the monitor to V107.
+4. **Only when the app says “Unplug monitor DC power”**, remove that DC cable. Keep USB attached. Wait until the prompt changes to **Reconnect monitor DC now**. The app waits for at least ten seconds of absence. A sound plays when it is time to act. The app waits up to an hour for you to unplug, then up to 30 minutes for you to reconnect. **Cancel** works until power returns. If the monitor’s hub resets by itself, the app asks you to unplug again.
+5. Reconnect DC once. Do not unplug anything again until verification and cleanup finish. The app checks the returning connection, requests access and rechecks the full chip against the saved snapshot. If the checks pass, it writes the length page first, checks every programmed page and verifies all 8 MiB.
+6. If the app confirms successful verification and cleanup, follow the final power-cycle instructions. Confirm the Information screen, picture and USB hub. If anything fails, keep the log and private snapshot and read [Recovery](RECOVERY.md). Never upload a snapshot to an issue. If the monitor starts again and still shows V107, reopen the app and choose **Factory V107…** again to finish the update.
+
+The owner who reported success used a separate tool. We have not verified a successful first update on physical hardware with this app. See [Validation](VALIDATION.md).
+
+### Repair the update slot
+
+The app offers this when the update slot is empty, damaged or left unfinished. An empty slot can be normal on a monitor that was never updated.
+
+1. Load the vendor firmware for your model and choose **Install**. If the app already reported the problem, choose **Review Repair**.
+2. Type the model from the label and choose **Repair Update Slot**.
+3. The app checks that the monitor’s factory firmware is complete and, when it is a known release, that it belongs to the selected model. Then it saves the slot for diagnosis, writes it again and verifies it.
+
+The repair stops before writing if the factory firmware is incomplete, because the monitor would have nothing to fall back on. The saved slot cannot be restored. This route has been tested in simulation only. On an ES07D03 whose Information screen shows V107, choose **Factory V107…** instead.
+
+### Custom firmware
+
+Read [the risks in the README](../README.md#custom-firmware) first. Choose the custom `.bin` like any other firmware file. The app warns you when it loads the file. At installation you type the model from the label and then the word `CUSTOM`. A backup is saved first.
+
+To go back to vendor firmware, choose the original vendor file and install it. This route has been tested in simulation only.
 
 ## 5. Read progress and diagnostics
 
@@ -78,7 +122,7 @@ Diagnostics stay visible. Green checks indicate successful checks/results; red c
 
 If you scroll up, new messages preserve your position. When you are already at the bottom, the log follows new messages. **Copy Log** copies the visible sanitized diagnostics. Review any diagnostic text before sharing it publicly.
 
-Do not disconnect monitor DC power or USB during writing. The screen may go black during maintenance, and USB devices connected through the monitor may be unavailable. Let the app finish; the sleep assertion does not protect against an unplugged cable, a crash, or a forced shutdown.
+Do not disconnect monitor DC power or USB during writing. The screen may go black during maintenance, and USB devices connected through the monitor may be unavailable. Let the app finish. Keeping the Mac awake does not protect against an unplugged cable, a crash, or a forced shutdown.
 
 ## 6. Complete the power cycle
 
@@ -108,7 +152,7 @@ Comparison is offered only for the same monitor and a matching vendor file loade
 
 The app's optional **Compare Installed Firmware** command reads and compares the selected component. It enters maintenance; follow any cleanup/power-cycle instructions after comparison. It is not just an OSD lookup.
 
-Test normal display, wake, input switching, and USB behavior for your own use. This app installs stock firmware and makes no promise that any particular vendor release fixes a symptom.
+Test normal display, wake, input switching, and USB behavior for your own use. No particular release is promised to fix a symptom.
 
 ## 8. Update another component, if needed
 
@@ -120,7 +164,7 @@ Do not start another component until the preceding component's power cycle is co
 
 ![Verification error and recovery advice](assets/07-error-dark.png)
 
-**Show Backups in Finder** opens the local backup folder. The app can restore a matching scaler backup when it can uniquely identify the monitor. USB backups are retained for diagnosis. If your monitor lacks a unique serial, use a compatible vendor file to revert.
+**Show Backups in Finder** opens the local backup folder. The app can restore a matching scaler backup when it can uniquely identify the monitor. USB backups are retained for diagnosis. If your monitor lacks a unique serial, use a compatible vendor file to revert. After an unfinished scaler update, use [the repair](#repair-the-update-slot).
 
 A failed operation offers an action specific to that step. Complete any required power cycle before returning to review. Retrying a comparison only reads firmware. To retry a write, review the selection and confirmation again.
 

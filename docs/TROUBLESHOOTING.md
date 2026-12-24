@@ -24,7 +24,13 @@ The release app is ad-hoc signed and is not Apple-notarized. After attempting to
 
 The importer accepts a fixed catalog of original vendor files, ZIP packages, and USB installers. It validates exact size and SHA256; filenames alone are not trusted.
 
-Possible causes include a different vendor release, an incomplete download, a repacked archive, a renamed unrelated image, or modified firmware. Get the original package and check [FIRMWARE.md](FIRMWARE.md). A supported extracted BIN can be accepted even when an unrecognized archive wrapper cannot.
+Possible causes include a different vendor release, an incomplete download, a repacked archive, or a renamed unrelated image. Get the original package and check [FIRMWARE.md](FIRMWARE.md). A supported extracted BIN can be accepted even when an unrecognized archive wrapper cannot.
+
+A custom `.bin` is accepted only as a complete V108 Beta 3 with an unchanged boot loader and unchanged data for the other chips. See [the rules](FIRMWARE-RESEARCH.md#building-firmware-this-app-accepts).
+
+## The MacBook lid is closed
+
+Open the lid and keep it open during the update. The monitor goes dark while it is updated. With the lid closed, macOS then has no display left and goes to sleep, which stops the update.
 
 ## Firmware does not match the selected model
 
@@ -32,9 +38,42 @@ Use the model on the physical label. Do not try another model to make the file p
 
 If the installed scaler image is an unrecognized older factory release, the engine can reject it even when the selected target file and physical model appear appropriate. Report that exact version and public firmware reference instead of bypassing the installed-profile check.
 
+## FW2 appears blank
+
+A monitor may be running factory firmware in FW1 while FW2, the separate 4 MiB update slot, appears empty. [@ad-walker reported this on one ES07D03 with V107](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) using a separate tool. A read fault can also return only `0xFF`.
+
+Version 1.0.2 distinguishes these results. Version 1.0.1 may instead report an invalid FW2 footer or a profile mismatch.
+
+| Result | What it means |
+| --- | --- |
+| FW2 appears blank | Both complete reads returned only `0xFF`. The scaler signature was readable before and after. The updater still cannot verify the contents or the model. |
+| FW2 read check failed | Both reads returned only `0xFF` and the signature recheck failed. Check the direct USB data connection and selected upstream port after maintenance ends. |
+| Independent FW2 reads differ | The snapshots disagree. The updater cannot use either as a backup. |
+| Current FW2 validation failed | The slot contains data that failed the installed-image checks. A missing length alone cannot establish that the slot is empty. |
+
+For a blank or invalid slot, the app offers [a repair](UPDATE-GUIDE.md#repair-the-update-slot) with the vendor firmware you loaded. The other two results point to a reading problem, so no repair is offered.
+
+These checks stop ordinary scaler backup, installation and restore before flash setup. The app can retain a private log and pending record. It creates no new restorable image in these cases. An existing backup cannot override the installed-image check.
+
+Wait for maintenance to finish and follow the displayed restart instructions. Keep the label model, firmware version, connection route and any JEDEC ID shown in Diagnostics. Use **Copy Log** and remove personal details before sharing. Keep raw flash dumps private.
+
+### Factory V107 is unavailable or stops
+
+Only a physical **ES07D03** with Information showing V107 and the original **V108 Beta 3** can use [the separate first-update review](UPDATE-GUIDE.md#factory-v107-first-update). Multiple devices, a different chip, an unrecognized factory image or FW2 data from anything other than this route’s own unfinished write prevent it. A placeholder serial does not. Do not change the selected model.
+
+If the first update stopped while writing and the monitor starts again on V107, choose **Factory V107…** again. It keeps the pages that already match and writes the rest. Reopen the app first.
+
+A power-cycle timeout, **Cancel** or a different USB route ends the operation before anything is written. Reconnecting before ten seconds repeats the unplug prompt. If it stopped while waiting, restore monitor power. If programming began or write status is uncertain, keep the private snapshot and log and follow [Recovery](RECOVERY.md). The snapshot cannot restore V107.
+
+## Flash-access enable mismatch
+
+This is a later step, after a verified backup. The updater requires the entire requested register value to read back correctly. Version 1.0.2 logs the original, requested and observed values, attempt number and milliseconds since the updater began ISP preflight. The clock starts after opening the USB bridge, so it cannot measure time since DC power or USB discovery.
+
+One V107 owner reported different readings early and late in startup. The timing window and cause are unknown. The owner observed success about 0.2 seconds after USB detection. This is a single observation, not a deadline. The app retains its existing 200 ms and 50 ms entry waits. A narrower window can cause a safe stop. The factory route always asks for a DC cycle before programming. Every other scaler write asks for one only when the running firmware refuses flash access. The app logs time from detection of the returning bridge to successful setup. Never try to time a normal installation to power-on. Keep the setup readings and note changes in USB hub visibility after restart.
+
 ## Unsupported JEDEC chip or geometry
 
-A chip may have a valid ID but no supported geometry/configuration profile. The operation stops before erase when this is detected. Document the reported ID and exact model; do not substitute a guessed flash size. D03 C22017/C22018 profiles already incorporate the earlier chip-size correction.
+A chip may have a valid ID but no supported geometry/configuration profile. The operation stops before erase when this is detected. Document the reported ID and exact model; do not substitute a guessed flash size. Supported scaler chips are Macronix C22017/C22018 and Winbond EF4017/EF4018. A chip with write protection switched on is refused, and the app never changes those settings.
 
 ## Paired hub/controller/layout could not be validated
 
@@ -64,7 +103,7 @@ The optional comparison re-enters maintenance and reads the selected component; 
 
 ## HDR/120 Hz transitions still go black, or wake remains slow
 
-This updater installs unchanged vendor firmware. It does not contain a custom timing, frame-retention, HDMI handoff, or wake-delay fix. To research these behaviors, share reproducible measurements in a [firmware research proposal](FIRMWARE-RESEARCH.md), including source, input, modes, and timing.
+Vendor firmware does not fix these, and this project does not supply firmware that does. To research these behaviors, share reproducible measurements in a [firmware research proposal](FIRMWARE-RESEARCH.md), including source, input, modes, and timing.
 
 ## Backup restoration is unavailable
 
@@ -75,6 +114,14 @@ USB backups are not offered as raw whole-chip automatic restore. See [Recovery](
 ## The log reports an error after a successful-looking write
 
 Treat cleanup, receipt, or verification errors as errors. A completed programming phase is not the whole operation. Preserve the complete visible result and note whether final readback passed, whether the session ended, and what restart instructions appeared.
+
+## The update did not finish
+
+The update slot was only partly written. Power-cycle the monitor. It should start from its factory firmware. Then load the vendor firmware and choose **Review Repair**. [What to do after an interruption](RECOVERY.md#if-power-or-usb-is-lost)
+
+## The menu or picture stays dead after a power cycle
+
+[niklas389 found](https://github.com/niklas389/dough-monitor-tools#recovering-a-wedged-monitor) that turning the monitor off from some desktop apps, such as Twinkle Tray, can leave an ES07D03 stuck across power cycles. Installing the same firmware again did not help. Installing a different version did, for example V106 over Beta 3, and then going back. If USB still works, this app can do the same with two vendor files.
 
 ## Filing a useful issue
 

@@ -18,6 +18,16 @@ enum ManagedBackupTests {
         let reconnected = MonitorConnection(registryID: "42", locationID: "port-b", product: monitor.product, serial: monitor.serial)
         let other = MonitorConnection(registryID: "2", locationID: "port-a", product: monitor.product, serial: "UNIT-456")
         let noSerial = MonitorConnection(registryID: "3", locationID: "port-a", product: monitor.product, serial: "")
+        try check("factory evidence can never populate Restore") {
+            let snapshot = try ManagedBackups.factorySnapshot(root: root)
+            require(snapshot.pathExtension == "snapshot")
+            require(snapshot.deletingLastPathComponent().lastPathComponent == "Factory")
+            try Data(repeating: 0xff, count: 8 * 1024 * 1024).write(to: snapshot)
+            try ManagedBackups.saveFactoryLog("V107 evidence", snapshot: snapshot)
+            let saved = try ManagedBackups.list(for: monitor, root: root)
+            require(saved.isEmpty)
+            try rejects { try ManagedBackups.saveFactoryLog("wrong", snapshot: root.appendingPathComponent("bad.bin")) }
+        }
         let pending = try ManagedBackups.prepare(for: monitor, firmware: FirmwareCatalog.beta03, root: root)
         try check("private automatic destination, no existing file") {
             require(pending.url.deletingLastPathComponent().standardizedFileURL.path == root.standardizedFileURL.path)
@@ -90,6 +100,18 @@ enum ManagedBackupTests {
         }
         try check("duplicate engine hash lines rejected") {
             try rejects { _ = try ManagedBackups.complete(pending, for: monitor, firmware: nil, processOutput: output + "Backup SHA256: \(rawHash)\n") }
+        }
+        try check("a backup of custom firmware is kept but never offered for restore") {
+            var custom = bytes; custom[0x40000] ^= 1
+            let imageHash = SHA256.hash(data: custom.prefix(FirmwareCatalog.beta03.byteCount)).map { String(format: "%02x", $0) }.joined()
+            let customHash = SHA256.hash(data: custom).map { String(format: "%02x", $0) }.joined()
+            let p = try ManagedBackups.prepare(for: monitor, firmware: FirmwareCatalog.beta03, root: root)
+            try custom.write(to: p.url); chmod(p.url.path, 0o600); try receipt(p, rawHash: customHash, sourceHash: imageHash)
+            let kept = try ManagedBackups.complete(p, for: monitor, firmware: FirmwareCatalog.beta03,
+                processOutput: "Current FW2: custom, modified Beta03, SHA256 \(imageHash)\nBackup SHA256: \(customHash)\n")
+            require(kept != nil && kept?.sourceFirmwareSHA256 == imageHash)
+            require(try !ManagedBackups.list(for: monitor, root: root).contains { $0.id == p.id })
+            try rejects { _ = try ManagedBackups.validateForRestore(kept!, monitor: monitor, root: root) }
         }
         try check("source image hash must match actual backup bytes") {
             let p = try ManagedBackups.prepare(for: monitor, firmware: nil, root: root)

@@ -7,18 +7,41 @@
 int sp_vli_cli(int argc,char **argv) { (void)argc;(void)argv;return -1; }
 static uint8_t *mock_contents;
 static unsigned opens, writes, assertions, cases;
+static unsigned fw2_reads, signature_checks, setups, finishes;
+static bool fail_signature, disagree;
 static const char *expected_backup;
 static const char *selected_model="ES07D03";
 #define CHECK(x) do { ++assertions; if (!(x)) { fprintf(stderr,"Model test failed line %d: %s\n",__LINE__,#x); abort(); } } while(0)
 int sp_macos_list(void) { CHECK(false); return -1; }
+int sp_install_v107(uint64_t id,const uint8_t *d,size_t n,const char *path,sp_progress p,void *c) {
+    (void)id;(void)d;(void)n;(void)path;(void)p;(void)c;CHECK(false);return -1;
+}
+int sp_macos_describe(uint64_t id,sp_bridge *out){(void)out;CHECK(id==1);return 0;}
+/* These sessions never lose USB or flash access. test_write_session does. */
+int sp_macos_find_again(const sp_bridge *a,sp_bridge *b){(void)a;(void)b;CHECK(false);return 0;}
+int sp_wait_for_cycle(const sp_bridge *a,sp_bridge *b,const sp_transport *t,char *e,size_t z){
+    (void)a;(void)b;(void)t;(void)e;(void)z;CHECK(false);return -1;
+}
 uint32_t sp_macos_keep_awake(char *e,size_t z){(void)e;(void)z;return 1;}
 void sp_macos_release_awake(uint32_t id){CHECK(id==1);}
 int sp_macos_open(uint64_t id,sp_macos *m,sp_transport *t,char *e,size_t z) { (void)m;(void)t;(void)e;(void)z;CHECK(id==1);opens++;return 0; }
 void sp_macos_close(sp_macos *m) { (void)m; }
 int sp_begin(sp_session *s) { (void)s;return 0; }
-int sp_finish(sp_session *s) { (void)s;return 0; }
-int sp_read(sp_session *s,uint32_t address,uint8_t *out,size_t n,sp_progress p,void *c) { (void)s;(void)p;(void)c;CHECK(address==SP_BASE&&n<=SP_LIMIT-SP_BASE);memcpy(out,mock_contents,n);return 0; }
-int sp_flash_setup(sp_session *s) { (void)s;uint8_t *backup=NULL;size_t n=0;char e[256],receipt[4096];CHECK(!sp_load(expected_backup,&backup,&n,SP_LIMIT-SP_BASE,e,sizeof e));CHECK(n==SP_LIMIT-SP_BASE&&!memcmp(backup,mock_contents,n));free(backup);snprintf(receipt,sizeof receipt,"%s.receipt.json",expected_backup);CHECK(!sp_load(receipt,&backup,&n,4096,e,sizeof e));CHECK(n>128);free(backup);return 0; }
+int sp_finish(sp_session *s) { (void)s;finishes++;return 0; }
+int sp_check_scaler_signature(sp_session *s) {
+    CHECK(fw2_reads==2&&!setups);
+    signature_checks++;
+    if(fail_signature){snprintf(s->error,sizeof s->error,"Signature unavailable.");return -1;}
+    return 0;
+}
+int sp_read(sp_session *s,uint32_t address,uint8_t *out,size_t n,sp_progress p,void *c) {
+    (void)s;(void)p;(void)c;
+    CHECK(address==SP_BASE&&n<=SP_LIMIT-SP_BASE);
+    memcpy(out,mock_contents,n);
+    if(n==SP_LIMIT-SP_BASE&&++fw2_reads==2&&disagree)out[n-1]^=1;
+    return 0;
+}
+int sp_flash_setup(sp_session *s) { setups++;(void)s;uint8_t *backup=NULL;size_t n=0;char e[256],receipt[4096];CHECK(!sp_load(expected_backup,&backup,&n,SP_LIMIT-SP_BASE,e,sizeof e));CHECK(n==SP_LIMIT-SP_BASE&&!memcmp(backup,mock_contents,n));free(backup);snprintf(receipt,sizeof receipt,"%s.receipt.json",expected_backup);CHECK(!sp_load(receipt,&backup,&n,4096,e,sizeof e));CHECK(n>128);free(backup);return 0; }
 int sp_program(sp_session *s,const uint8_t *im,size_t n,const uint8_t *backup,size_t size,sp_progress p,void *c) { (void)s;(void)im;(void)n;(void)p;(void)c;CHECK(size==SP_LIMIT-SP_BASE&&!memcmp(backup,mock_contents,size));writes++;return 0; }
 int sp_restore(sp_session *s,const uint8_t *im,size_t n,sp_progress p,void *c) { (void)s;(void)im;(void)p;(void)c;CHECK(n==SP_LIMIT-SP_BASE);writes++;return 0; }
 
@@ -30,6 +53,32 @@ static int invoke(const char *verb,const char *input,const char *hash,const char
     opens=writes=0;expected_backup=backup;cases++;
     return updater_main(count,args);
 }
+static void test_empty_slot(char *target,char *target_hash,char *raw,char *raw_hash,char *backup) {
+    const size_t size=SP_LIMIT-SP_BASE;
+    char receipt[4096];snprintf(receipt,sizeof receipt,"%s.receipt.json",backup);
+    for(unsigned scenario=0;scenario<5;scenario++){
+        memset(mock_contents,0xff,size);
+        fail_signature=scenario==1;
+        disagree=scenario==2;
+        if(scenario==3)mock_contents[size-1]=0; /* erased footer, data in last page */
+        if(scenario==4)memset(mock_contents,0,size);
+        for(unsigned verb=0;verb<3;verb++)for(unsigned manual=0;manual<2;manual++){
+            char *args[]={"test-updater",verb==0?"backup":verb==1?"flash":"restore",
+                verb==0?backup:verb==1?target:raw,"--device","1",
+                manual?"--confirm":"--auto-model","ES07D03","--sha256",
+                verb==1?target_hash:raw_hash,"--backup",backup,"--label-confirm","ES07D03"};
+            opens=writes=fw2_reads=signature_checks=setups=finishes=0;
+            expected_backup=backup;cases++;
+            CHECK(updater_main(verb==0?7:13,args)==1);
+            CHECK(opens==1&&fw2_reads==2&&finishes==1);
+            CHECK(signature_checks==(scenario<=1?1u:0u));
+            CHECK(!setups&&!writes);
+            CHECK(access(backup,F_OK)!=0&&access(receipt,F_OK)!=0);
+        }
+    }
+    fail_signature=disagree=false;
+}
+
 int main(int argc,char **argv) {
     CHECK(argc==7);char e[256],directory[]="build/model-check-XXXXXX";CHECK(mkdtemp(directory)!=NULL);
     uint8_t *stock=NULL,*target=NULL;size_t sn=0,cn=0;
@@ -41,6 +90,19 @@ int main(int argc,char **argv) {
     uint32_t crc=sp_crc32(unknown,sn-4);for(unsigned i=0;i<4;i++)unknown[sn-4+i]=(uint8_t)(crc>>(24-8*i));
     sp_image ui;CHECK(!sp_validate_image(unknown,sn,&ui,e,sizeof e));CHECK(!sp_known_es07d03(ui.sha256));
     char unknown_path[256],raw_path[256],backup[256];snprintf(unknown_path,sizeof unknown_path,"%s/unknown.bin",directory);file_write(unknown_path,unknown,sn);
+    /* Even a different supported D03 stock target cannot redirect the
+       opt-in first-install verb. These checks run before opening a bridge. */
+    {
+        char *args[]={"test-updater","install-v107",argv[1],"--device","1",
+            "--auto-model","ES07D03","--sha256",SP_BETA03_SHA256,"--snapshot",backup,
+            "--label-confirm","ES07D03","--acknowledge-no-restore"};
+        snprintf(backup,sizeof backup,"%s/first.snapshot",directory);
+        CHECK(strcmp(si.sha256,SP_BETA03_SHA256));
+        cases++;CHECK(updater_main(14,args)==2&&!opens&&!writes);
+        args[2]=unknown_path;
+        cases++;CHECK(updater_main(14,args)==2&&!opens&&!writes);
+        CHECK(access(backup,F_OK)!=0);
+    }
     mock_contents=malloc(SP_LIMIT-SP_BASE);CHECK(mock_contents!=NULL);
     memset(mock_contents,0xa5,SP_LIMIT-SP_BASE);memcpy(mock_contents,stock,sn);
     snprintf(backup,sizeof backup,"%s/backup.bin",directory);
@@ -70,6 +132,8 @@ int main(int argc,char **argv) {
     CHECK(invoke("flash",argv[1],si.sha256,backup,false,false)==0);CHECK(opens==1&&writes==0);clear_backup(backup);
     snprintf(raw_path,sizeof raw_path,"%s/raw.bin",directory);file_write(raw_path,mock_contents,SP_LIMIT-SP_BASE);
     char raw_hash[65];sp_sha256(mock_contents,SP_LIMIT-SP_BASE,raw_hash);
+    test_empty_slot(argv[2],ci.sha256,raw_path,raw_hash,backup);
+    memset(mock_contents,0xa5,SP_LIMIT-SP_BASE);
     memcpy(mock_contents,target,cn);
     CHECK(invoke("restore",raw_path,raw_hash,backup,false,false)==0);CHECK(opens==1&&writes==1);clear_backup(backup);
     mock_contents[0]^=1;

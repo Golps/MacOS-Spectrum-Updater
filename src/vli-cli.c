@@ -21,7 +21,7 @@ static int prove_model(uint64_t id,const char *model,char *err,size_t z){
     raw=malloc(SP_LIMIT-SP_BASE);if(!raw){snprintf(err,z,"Out of memory during model verification.");goto cleanup;}
     if(sp_read(&s,SP_BASE,raw,SP_LIMIT-SP_BASE,progress,NULL)){snprintf(err,z,"%s",s.error);goto cleanup;}
     uint32_t footer=le32(raw+0x10020);sp_image info;
-    if(footer<0x33880||footer>SP_LIMIT-SP_BASE-4||sp_validate_image(raw,footer+4,&info,err,z)||!sp_known_model(info.sha256,model)){snprintf(err,z,"Installed scaler is not a known compatible %s image. USB flash stopped before erase.",model);goto cleanup;}
+    if(footer<0x33880||footer>SP_LIMIT-SP_BASE-4||sp_validate_image(raw,footer+4,&info,err,z)||!sp_known_model(info.custom?SP_BETA03_SHA256:info.sha256,model)){snprintf(err,z,"Installed scaler is not a known compatible %s image. USB flash stopped before erase.",model);goto cleanup;}
     printf("Model profile verified: %s (exact compatible installed scaler match).\n",model);rc=0;
 cleanup:free(raw);if(sp_finish(&s)){snprintf(err,z,"Scaler model-check cleanup failed. Power-cycle before retrying.");rc=-1;}sp_macos_close(&native);return rc;
 }

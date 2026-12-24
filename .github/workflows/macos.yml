@@ -11,7 +11,9 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: macos-15
+    # Package on Intel. The full suite on main runs on Apple Silicon.
+    # The app and CLI must still contain and verify both architectures.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

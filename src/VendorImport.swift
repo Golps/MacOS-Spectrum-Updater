@@ -34,7 +34,11 @@ enum VendorImport {
               let count = values.fileSize, count > 0, count <= 16 * 1024 * 1024 else { throw FirmwareCatalogError.fileUnreadable }
         let data = try Data(contentsOf: url)
         guard data.count == count else { throw FirmwareCatalogError.fileUnreadable }
-        return try unpack(data)
+        do { return try unpack(data) }
+        catch FirmwareCatalogError.unknownFirmware where count == FirmwareCatalog.beta03.byteCount {
+            // Only a loose file can be custom. The engine still has to accept it.
+            return [Item(release: FirmwareCatalog.custom(sha256: hash(data)), data: data)]
+        }
     }
     static func unpack(_ data: Data) throws -> [Item] {
         let sha = hash(data)

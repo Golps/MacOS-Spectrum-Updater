@@ -2,6 +2,21 @@ PROTOCOL / FORMAT REFERENCES
 
 MStar scaler ISP and FW2 image analysis:
 https://github.com/niklas389/dough-monitor-tools
+ES07D03 V107 observations, loader analysis and length-page-first proposal
+by ad-walker (separate tool, one physical monitor):
+https://github.com/Golps/MacOS-Spectrum-Updater/issues/3
+https://github.com/Golps/MacOS-Spectrum-Updater/issues/4
+Mac updater with verified scaler and PD updates on one glossy ES07DC9,
+Winbond EF4018 scaler flash, hub flash ID request C1 and hub access on macOS:
+https://github.com/mxfh/spectrum-one-macos-firmware
+Beta03 package layout and build tools that the custom firmware rules follow:
+https://github.com/niklas389/dough_es07d03_firmware
+Beta03 loader map and AEON R2 instruction formats:
+https://github.com/niklas389/dough_es07d03_firmware/blob/75b2a20be87cccb6cc5ec57431bfe3a549706c52/docs/firmware-map.md
+https://github.com/eb4x/ghidra-plugin-aeon/tree/5299eebd886a966e8b464203d93b68241cee012d
+The small test reader checks instruction formats without bundling firmware
+or including third-party decoder code.
+
 Original vendor firmware packages linked by Dough:
 https://dough.tech/products/spectrum-4k-144hz
 https://www.reddit.com/r/doughcommunity/comments/15etlh9/firmware/

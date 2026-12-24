@@ -8,7 +8,7 @@ static unsigned checks;
 #define CHECK(x) do { checks++; if(!(x)){fprintf(stderr,"failed line %d: %s\n",__LINE__,#x);exit(1);} } while(0)
 typedef struct {
  uint8_t data[CAP], regs[65536], jedec[4];
- bool wel, protected, busy, dirty_erase, corrupt_program, ignore_disable;
+ bool wel, protected, busy, dirty_erase, corrupt_program, corrupt_once, ignore_disable, fwupd_id;
  unsigned disables;
  unsigned calls, fail_at, short_at, erases, writes;
  uint32_t erased[64], written[8192];
@@ -19,7 +19,8 @@ static void sleep_ms(void *c,uint32_t ms){((fake*)c)->time+=ms;}
 static ssize_t control(void *c,uint8_t type,uint8_t cmd,uint16_t value,uint16_t index,void *d,uint16_t n,uint32_t timeout){
  fake *f=c;CHECK(timeout==3000);f->calls++;if(f->calls==f->fail_at)return -1;if(f->calls==f->short_at)return n? n-1:-1;
  uint32_t a=((uint32_t)(value&0xff00)<<8)|((index&0xff)<<8)|(index>>8);
- if(type==0xc0&&cmd==0xc8){CHECK(value==0x9f&&index==0&&n==4);memcpy(d,f->jedec,4);return n;}
+ /* Some hubs may only answer the second form of the flash ID request. */
+ if(type==0xc0&&(cmd==0xc8||(cmd==0xc1&&value==0x9f))){CHECK(value==0x9f&&index==0&&n==4);if((cmd==0xc8)==f->fwupd_id)memcpy(d,f->jedec,4);else memset(d,0xff,4);return n;}
  if(type==0xc0&&cmd==0xc1){CHECK(value==5&&n==1);*(uint8_t*)d=(f->wel?2:0)|(f->protected?0x1c:0)|(f->busy?1:0);return 1;}
  if(type==0xc0&&cmd==0xc4){CHECK((value&255)==3&&n<=32&&a+n<=CAP);memcpy(d,f->data+a,n);return n;}
  if(type==0x40&&cmd==0xd1){
@@ -33,7 +34,7 @@ static ssize_t control(void *c,uint8_t type,uint8_t cmd,uint16_t value,uint16_t 
  }
  if(type==0x40&&cmd==0xd4){CHECK(f->wel&&!f->protected&&a<CAP);f->wel=false;
   if((value&255)==0x20){CHECK(n==0&&a%4096==0);CHECK(f->erases<64);f->erased[f->erases++]=a;memset(f->data+a,255,4096);if(f->dirty_erase)f->data[a+128]=0;return 0;}
-  CHECK((value&255)==2&&n==32&&a%32==0&&a+n<=CAP);CHECK(f->writes<8192);f->written[f->writes++]=a;for(unsigned i=0;i<n;i++)f->data[a+i]&=((uint8_t*)d)[i];if(f->corrupt_program)f->data[a]^=1;return n;
+  CHECK((value&255)==2&&n==32&&a%32==0&&a+n<=CAP);CHECK(f->writes<8192);f->written[f->writes++]=a;for(unsigned i=0;i<n;i++)f->data[a+i]&=((uint8_t*)d)[i];if(f->corrupt_program||f->corrupt_once)f->data[a]^=1;f->corrupt_once=false;return n;
  }
  uint16_t reg=(uint16_t)(((uint16_t)cmd<<8)|(value&255));
  if(type==0xc0){CHECK(n==1&&index==0);*(uint8_t*)d=f->regs[reg];return 1;}
@@ -96,12 +97,15 @@ int main(int argc,char **argv){CHECK(argc==4);test_cleanup();char err[256];uint8
  memcpy(saved,plan,CAP);CHECK(!sp_vli_plan(saved,CAP,hub,hn,scratch,&info,err,sizeof err));CHECK(!memcmp(saved,scratch,CAP));init(f,saved);s=session(f);CHECK(!sp_vli_begin(&s));CHECK(!sp_vli_program(&s,saved,scratch,CAP,NULL,NULL));CHECK(f->erases==0);CHECK(!sp_vli_finish(&s));
  CHECK(!sp_vli_plan(saved,CAP,pd,pn,plan,&info,err,sizeof err));CHECK(!memcmp(plan,saved,0x20000));CHECK(!memcmp(plan+0x28000,saved+0x28000,CAP-0x28000));init(f,saved);s=session(f);CHECK(!sp_vli_begin(&s));CHECK(!sp_vli_program(&s,saved,plan,CAP,NULL,NULL));CHECK(f->erases==8);CHECK(!memcmp(f->data,plan,CAP));CHECK(!sp_vli_finish(&s));
  /* Every setup request can fail or return short; no erase is ever issued. */
- for(unsigned mode=0;mode<2;mode++)for(unsigned step=1;step<=16;step++){init(f,saved);if(mode)f->short_at=step;else f->fail_at=step;s=session(f);int rc=sp_vli_begin(&s);CHECK(rc!=0);CHECK(f->erases==0);sp_vli_finish(&s);}
+ for(unsigned mode=0;mode<2;mode++)for(unsigned step=1;step<=16;step++){init(f,saved);if(mode)f->short_at=step;else f->fail_at=step;s=session(f);int rc=sp_vli_begin(&s);if(step!=13)CHECK(rc!=0);CHECK(f->erases==0);sp_vli_finish(&s);}
+ init(f,saved);f->fwupd_id=true;s=session(f);CHECK(!sp_vli_begin(&s)&&s.jedec[0]==0xef&&!s.error[0]);sp_vli_finish(&s);
  init(f,saved);f->jedec[2]=0x18;s=session(f);CHECK(sp_vli_begin(&s));CHECK(f->erases==0);sp_vli_finish(&s);
  init(f,saved);f->regs[0xf651]=2;s=session(f);CHECK(sp_vli_begin(&s));CHECK(f->erases==0);
  init(f,saved);f->protected=true;s=session(f);CHECK(sp_vli_begin(&s));CHECK(f->erases==0);sp_vli_finish(&s);
  init(f,saved);f->busy=true;s=session(f);CHECK(sp_vli_begin(&s));CHECK(f->time<=10000);sp_vli_finish(&s);
- for(unsigned mode=0;mode<3;mode++){init(f,saved);s=session(f);CHECK(!sp_vli_begin(&s));if(mode==0)f->dirty_erase=true;if(mode==1)f->corrupt_program=true;if(mode==2)f->data[0x20000]^=1;CHECK(sp_vli_program(&s,saved,plan,CAP,NULL,NULL));CHECK(f->erases<=1);sp_vli_finish(&s);}
+ for(unsigned mode=0;mode<3;mode++){init(f,saved);s=session(f);CHECK(!sp_vli_begin(&s));if(mode==0)f->dirty_erase=true;if(mode==1)f->corrupt_program=true;if(mode==2)f->data[0x20000]^=1;CHECK(sp_vli_program(&s,saved,plan,CAP,NULL,NULL));CHECK(f->erases==(mode<2?3u:0u));sp_vli_finish(&s);}
+ /* One bad chunk is written again. Every other sector is written once. */
+ init(f,saved);s=session(f);CHECK(!sp_vli_begin(&s));f->corrupt_once=true;CHECK(!sp_vli_program(&s,saved,plan,CAP,NULL,NULL));CHECK(f->erases==9&&!memcmp(f->data,plan,CAP)&&!s.error[0]&&!sp_vli_finish(&s));
  /* Sweep failure and short-transfer positions through pre-erase, erase,
   * blank check, write-enable, program, busy polling and readback. */
  for(unsigned mode=0;mode<2;mode++)for(unsigned offset=1;offset<=800;offset++){
@@ -110,7 +114,17 @@ int main(int argc,char **argv){CHECK(argc==4);test_cleanup();char err[256];uint8
   CHECK(sp_vli_program(&s,saved,plan,CAP,NULL,NULL));CHECK(f->erases<=1);
   CHECK(!memcmp(f->data,saved,0x20000));CHECK(!memcmp(f->data+0x28000,saved+0x28000,CAP-0x28000));
   CHECK(!sp_vli_finish(&s));CHECK(!f->wel&&!f->busy);
+  /* What an interrupted PD update leaves behind can be finished later. */
+  if(offset%8==0){
+   memcpy(scratch,f->data,CAP);uint8_t *again=malloc(CAP);CHECK(again);
+   if(f->erases)CHECK(sp_vli_plan(scratch,CAP,hub,hn,again,&info,err,sizeof err));
+   CHECK(!sp_vli_plan(scratch,CAP,pd,pn,again,&info,err,sizeof err));CHECK(!memcmp(again,plan,CAP));
+   init(f,scratch);s=session(f);CHECK(!sp_vli_begin(&s));CHECK(!sp_vli_program(&s,scratch,again,CAP,NULL,NULL));
+   CHECK(!memcmp(f->data,plan,CAP)&&!sp_vli_finish(&s));free(again);
+  }
  }
+ /* A blank PD area is not an unfinished update. Neither is a changed one. */
+ for(unsigned mode=0;mode<2;mode++){uint8_t *again=malloc(CAP);CHECK(again);memcpy(scratch,saved,CAP);if(mode)scratch[0x20000]^=0xff;else memset(scratch+0x20000,255,0x8000);CHECK(sp_vli_plan(scratch,CAP,pd,pn,again,&info,err,sizeof err));free(again);}
  /* Backend rejects a hand-crafted plan that changes another component. */
  plan[0x30000]^=1;init(f,saved);s=session(f);CHECK(!sp_vli_begin(&s));CHECK(sp_vli_program(&s,saved,plan,CAP,NULL,NULL));CHECK(f->erases==0);sp_vli_finish(&s);plan[0x30000]^=1;
  /* Root/header/PD damage and ambiguous layouts fail before any USB transfer. */

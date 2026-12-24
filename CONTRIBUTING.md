@@ -37,7 +37,7 @@ New protocols should have pure planning/parsing layers, explicit permitted flash
 
 We welcome your own AI tools for analysis, explanations, tests, and proposed improvements. Follow [FIRMWARE-RESEARCH.md](docs/FIRMWARE-RESEARCH.md). Share reproducible scripts/patches and measured evidence, distinguish hypotheses from facts, and describe recovery assumptions. Disclose material AI assistance when it helps reviewers understand how a result was produced.
 
-Custom firmware is a separate research area; this release's importer remains stock-only. Do not attach a vendor image or a private flash dump to a public issue/PR. Hashes, public references, source patches, and sanitized observations are preferable.
+Custom firmware belongs in its own project. The app installs builds that follow [these rules](docs/FIRMWARE-RESEARCH.md#building-firmware-this-app-accepts). Do not attach a vendor image or a private flash dump to a public issue/PR. Hashes, public references, source patches, and sanitized observations are preferable.
 
 ## Hardware validation reports
 

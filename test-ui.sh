@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 mkdir -p build/ui-validation
 xcrun swiftc -module-cache-path build/module-cache -O -framework AppKit \
-  src/SpectrumBrand.swift src/GuidedUI.swift src/UpdateLog.swift src/FirmwareCatalog.swift tests/test_guided_ui.swift -o build/test-guided-ui
+  src/SpectrumBrand.swift src/GuidedUI.swift src/UpdateLog.swift src/FirmwareCatalog.swift src/ManagedBackups.swift src/UpdateWorkflow.swift tests/test_guided_ui.swift -o build/test-guided-ui
 build/test-guided-ui build/ui-validation > build/ui-validation/test-results.txt
 cat build/ui-validation/test-results.txt
 

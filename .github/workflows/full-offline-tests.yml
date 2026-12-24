@@ -11,7 +11,9 @@ permissions:
   contents: read
 jobs:
   validate:
-    runs-on: macos-15
+    # Intel hosts keep PR checks available during Apple Silicon queue shortages.
+    # Pushes to main and manual runs retain native Apple Silicon coverage.
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-15-intel' || 'macos-15' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

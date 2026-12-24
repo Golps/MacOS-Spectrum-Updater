@@ -2,9 +2,9 @@
 
 [← README](../README.md) · [Model matrix](COMPATIBILITY.md)
 
-## Stock-only import
+## What the app accepts
 
-The app accepts exact known vendor payloads and package wrappers. It does not accept an arbitrary file just because it ends in BIN, ZIP, or EXE. Import validates size and SHA256; engine inspection checks the relevant container/header/component integrity before hardware use.
+The app accepts exact known vendor payloads and package wrappers, and modified builds of V108 Beta 3 through a [separate route with its own warnings](UPDATE-GUIDE.md#custom-firmware). It does not accept an arbitrary file just because it ends in BIN, ZIP, or EXE. Import validates size and SHA256; engine inspection checks the relevant container/header/component integrity before hardware use.
 
 No firmware binary is included in this repository, the app, or its release ZIP. Obtain originals from the vendor. Windows EXEs in the catalog are data inputs only and are never executed.
 
@@ -58,7 +58,7 @@ The smaller image's erase span stops before the retained tail of a previously la
 
 ## Version strings
 
-The app version (1.0.1/build 16 in this source tree), imported firmware display version, and the monitor's reported scaler/USB version are separate values. Importing or programming a file does not immediately change the OSD before restart.
+The app version (1.0.2/build 17 in this source tree), imported firmware display version, and the monitor's reported scaler/USB version are separate values. Importing or programming a file does not immediately change the OSD before restart.
 
 ## Distribution rights
 
