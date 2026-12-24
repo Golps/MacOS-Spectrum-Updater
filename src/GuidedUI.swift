@@ -114,7 +114,7 @@ final class GuidedUpdaterView: NSView {
         heading.alignment = .leading
         heading.spacing = 4
         heading.addArrangedSubview(Self.label("Spectrum Updater", size: 23, bold: true))
-        heading.addArrangedSubview(Self.label("Spectrum IPS  •  Firmware updater", size: 13))
+        heading.addArrangedSubview(Self.label("Spectrum IPS  •  Vendor firmware updater", size: 13))
         header.addArrangedSubview(heading)
         heading.setContentHuggingPriority(.defaultLow, for: .horizontal)
         addFullWidth(header)

@@ -22,7 +22,7 @@ A scaler backup covers the complete 4 MiB FW2 window, not the whole scaler chip.
 
 The GUI offers only backups whose integrity and metadata match the selected monitor with a usable unique USB serial number. Placeholder serials are not adequate identification, and the USB port/location is not used as a substitute. Consequently, some units will have retained backups but no GUI restore choice.
 
-The same installed-image and stock-target gates apply to CLI and GUI writes. Backups of historical development firmware remain available as records only. The app can recognize those installed versions for migration to stock.
+The same installed-image and stock-target gates apply to CLI and GUI writes. Backups of custom firmware are kept as records only. To install a custom build again, choose its original file.
 
 A restore is an actual maintenance/write operation. It performs profile checks, creates a new pre-restore backup, restores the FW2 contents, and verifies the written result. It needs stable power/data and the instructed power cycle.
 
@@ -31,6 +31,8 @@ A restore is an actual maintenance/write operation. It performs profile checks, 
 When the monitor is still recognized and readable, select a supported original vendor file for the component you want to revert, review the model and connection, and install it through the ordinary workflow.
 
 Only explicit release/model combinations are accepted. An older firmware filename does not imply that it is a compatible downgrade. Finish each component's power cycle before changing another component.
+
+This is also the way back from custom firmware. The app recognizes an installed modified V108 Beta 3 and installs the vendor file over it.
 
 ## USB hub/PD backups
 
@@ -48,9 +50,21 @@ If the monitor starts again and Information still shows V107, run **Factory V107
 
 ## If power or USB is lost
 
-Updates assume uninterrupted power to both devices and a stable USB data connection. An unexpected interruption during a write can leave a partially programmed image. We do not know whether the monitor will boot from factory firmware, retry the incomplete image or fail to start. Preserving the factory region cannot guarantee automatic recovery.
+**During a scaler update**, two things limit the damage.
 
-If the updater is still running, let it finish handling the error. Save the diagnostic log, receipt and any private backup. When normal operation returns, check the monitor’s Information menu and USB hub before considering another update. If the display or USB connection fails to return, seek model-specific service advice. Do not force another write or send a raw dump to a public issue.
+- **The boot loader checks the update slot.** All seven vendor releases, across the four models, contain the same loader. It starts the update slot (FW2) only when the slot’s checksum is right, and otherwise starts the factory copy (FW1). The updater never writes to the factory copy, and it writes in an order that keeps the checksum wrong until the last page is in place.
+- **A failed update leaves the monitor’s processor stopped**, so it does not run half-written firmware. The screen stays black until you power-cycle the monitor.
+
+After the power cycle the monitor should therefore start from its factory firmware, and the app can repair the slot. We confirmed this in simulation, with power cuts during erases and between page writes. **No monitor has confirmed it.** Real flash chips can behave differently when power fails in the middle of an operation.
+
+### What to do
+
+1. **The USB cable dropped out:** leave monitor power on and plug USB back into the same port. The app waits up to 10 minutes and continues the update.
+2. **The monitor lost power while the app is running:** restore power and leave USB connected. The app finds the monitor and continues. If it asks for another power cycle, follow the prompt.
+3. **The app closed or gave up:** power-cycle the monitor for 10 seconds, open the app, load the vendor firmware and choose Install. The app finds the unfinished slot and offers a [repair](UPDATE-GUIDE.md#repair-the-update-slot).
+4. **The monitor does not start or does not appear over USB:** save the log and backups and look for help with that exact model. The remaining way is an SPI programmer connected to the flash chip, which means opening the case.
+
+**During a USB hub or PD update**, a dropout stops the update. The factory hub firmware is kept, and an interrupted PD update can be finished by choosing the same PD file again. Whether the hub still appears over USB after an interruption is untested.
 
 ## If an operation fails
 
@@ -62,7 +76,7 @@ A rejected image, model, chip, layout, or backup check prevents writing. Record 
 
 Preserve the backup, receipt, and complete diagnostic result. Determine which component/phase failed and whether final readback succeeded. Let the running process finish its error handling before disconnecting anything, then follow its explicit cleanup/power-cycle instructions.
 
-If normal recognition is no longer possible, this app's strict ordinary write path can refuse further work. A monitor-specific recovery procedure may require vendor tools, known factory recovery behavior, or hardware access outside this app's scope. Avoid guessed model selection or a raw whole-chip rewrite.
+If the message says the update did not finish, power-cycle the monitor and use [the repair](UPDATE-GUIDE.md#repair-the-update-slot). Do not guess another model and do not rewrite the whole chip.
 
 ## Verification versus booting
 

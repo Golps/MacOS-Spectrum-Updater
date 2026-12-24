@@ -6,6 +6,14 @@
 
 [niklas389/dough-monitor-tools](https://github.com/niklas389/dough-monitor-tools) provides Spectrum-specific MStar ISP, flash, and firmware-image research. It informed understanding of the scaler update sequence and container behavior, including the difference between a smaller package's intended erase span and retained tail bytes.
 
+[niklas389/dough_es07d03_firmware](https://github.com/niklas389/dough_es07d03_firmware) maps the Beta 3 package, its boot chain and checksums, and contains the build tools that our custom firmware rules follow. Its teardown shows a Winbond W25Q128JV scaler flash.
+
+[ad-walker](https://github.com/ad-walker) reported the empty update slot and flash-access window on factory V107 in [issue 3](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3), and the loader analysis and write order in [issue 4](https://github.com/Golps/MacOS-Spectrum-Updater/issues/4).
+
+[mxfh/spectrum-one-macos-firmware](https://github.com/mxfh/spectrum-one-macos-firmware) is a separate Mac command-line updater. Its report covers verified scaler and PD updates on one glossy ES07DC9, the EF4018 scaler flash, the EF3012 hub flash and hub access while macOS holds the device.
+
+[timothe/samsung-scaler-mods](https://github.com/timothe/samsung-scaler-mods) works on Samsung monitors with the same MStar chip family. Its practice of retrying sectors and holding the processor after a failed write supports the same choices here.
+
 Our updater contains independent implementations. Linking this project does not claim that its author reviewed, tested, approved, or endorsed this Mac app.
 
 ## VIA hub and PD protocol
