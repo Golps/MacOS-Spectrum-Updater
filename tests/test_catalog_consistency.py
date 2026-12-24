@@ -68,7 +68,8 @@ for line in required_prompts + [text for text in session if not text.startswith(
     assert line in workflow, line
 engine = (ROOT / "src/main.c").read_text()
 for line in ("FW2 is incomplete.", "FW2 appears blank.", "Current FW2 validation failed:", "The factory copy (FW1) is not a complete image",
-             "The factory copy (FW1) belongs to another model", "needs no repair"):
+             "The factory copy (FW1) belongs to another model", "needs no repair", "FW2 holds complete firmware outside the catalog,",
+             "does not hold unlisted firmware"):
     assert line in engine and line.replace("The factory", "factory") in workflow, line
 assert '"custom, modified Beta03"' in engine and "Stock release: custom, modified Beta03" in swift
 

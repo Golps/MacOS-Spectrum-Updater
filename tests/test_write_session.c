@@ -225,10 +225,10 @@ static char folder[]="build/write-XXXXXX",stock_path[64],custom_path[64],saved_p
 static char stock_sha[65],custom_sha[65];
 static void put(const char *path,const uint8_t *d,size_t n){char e[256];CHECK(!sp_save_exclusive(path,d,n,e,sizeof e));}
 static int run(const char *verb,const char *file,const char *sha,const char *model){
-    bool repair=!strcmp(verb,"repair"),special=repair||!strcmp(verb,"install-custom");
+    bool repair=!strcmp(verb,"repair"),unlisted=!strcmp(verb,"replace-unlisted"),special=repair||unlisted||!strcmp(verb,"install-custom");
     char *args[]={"test",(char *)verb,(char *)file,"--device","7","--auto-model",(char *)model,"--sha256",(char *)sha,
         repair?"--snapshot":"--backup",saved_path,"--label-confirm",(char *)model,
-        repair?"--acknowledge-no-restore":"--acknowledge-custom",NULL};
+        repair?"--acknowledge-no-restore":unlisted?"--acknowledge-unlisted":"--acknowledge-custom",NULL};
     int rc=updater_cli(special?14:13,args);CHECK(!usb.open&&usb.opens==usb.closes);return rc;
 }
 static bool saved(bool expect){
@@ -302,6 +302,32 @@ static unsigned cli_tests(void){
     fresh(stock,bytes);device.flash[SP_BASE]^=1;CHECK(run("repair",custom_path,custom_sha,"ES07D03")==2&&!usb.opens);
     fresh(stock,bytes);device.flash[SP_BASE]^=1;memcpy(device.flash,stock,bytes);
     CHECK(run("repair",stock_path,stock_sha,"ES07E30")==0);saved(true);runs+=5;
+    /* Complete firmware the catalog does not know, such as Beta 2. Only
+       its own verb replaces it. 0x10060 is outside every inner checksum. */
+    uint8_t *beta2=malloc(bytes);CHECK(beta2);patched(beta2,0x10060);
+    fresh(beta2,bytes);CHECK(!sp_validate_image(beta2,bytes,&info,e,sizeof e)&&!info.stock&&!info.custom);
+    CHECK(run("flash",stock_path,stock_sha,"ES07D03")==1&&!device.erases);saved(false);
+    fresh(beta2,bytes);CHECK(run("repair",stock_path,stock_sha,"ES07D03")==1&&!device.erases);saved(false);
+    fresh(beta2,bytes);CHECK(run("install-custom",custom_path,custom_sha,"ES07D03")==1&&!device.erases);saved(false);
+    fresh(beta2,bytes);CHECK(run("replace-unlisted",custom_path,custom_sha,"ES07D03")==2&&!usb.opens);
+    CHECK(run("replace-unlisted",stock_path,stock_sha,"ES07D02")==2&&!usb.opens);
+    {   char *bare[]={"test","replace-unlisted",stock_path,"--device","7","--auto-model","ES07D03","--sha256",stock_sha,"--backup",saved_path,"--label-confirm","ES07D03","--acknowledge-custom"};
+        CHECK(updater_cli(14,bare)==2&&!usb.opens);}
+    CHECK(run("replace-unlisted",stock_path,stock_sha,"ES07D03")==0);finished(stock,NULL);
+    {   uint8_t *kept;size_t n;CHECK(!sp_load(saved_path,&kept,&n,window,e,sizeof e)&&n==window&&!memcmp(kept,beta2,bytes));free(kept);}
+    saved(true);
+    /* Known firmware, a foreign loader, or no factory copy to fall back on. */
+    fresh(stock,bytes);CHECK(run("replace-unlisted",stock_path,stock_sha,"ES07D03")==1&&!device.erases);saved(false);
+    fresh(custom,bytes);CHECK(run("replace-unlisted",stock_path,stock_sha,"ES07D03")==1&&!device.erases);saved(false);
+    {   uint8_t *foreign=malloc(bytes);CHECK(foreign);patched(foreign,0x9000);
+        CHECK(!sp_validate_image(foreign,bytes,&info,e,sizeof e)&&!info.stock&&!info.custom);
+        fresh(foreign,bytes);CHECK(run("replace-unlisted",stock_path,stock_sha,"ES07D03")==1&&!device.erases);saved(false);
+        fresh(foreign,bytes);CHECK(run("flash",stock_path,stock_sha,"ES07D03")==1&&!device.erases);saved(false);free(foreign);}
+    fresh(beta2,bytes);device.flash[0x90000]^=1;CHECK(run("replace-unlisted",stock_path,stock_sha,"ES07D03")==1&&!device.erases);saved(false);
+    /* A lost cable resumes here as well. */
+    fresh(beta2,bytes);usb.at=4000;usb.kind=REPLUGGED;
+    CHECK(run("replace-unlisted",stock_path,stock_sha,"ES07D03")==0&&usb.opens==2);finished(stock,NULL);saved(true);
+    free(beta2);runs+=13;
     /* Refused flash access: a guided DC cycle, then the same checks again. */
     for(unsigned kind=0;kind<4;kind++){
         fresh(stock,bytes);locked=device.blocked_enable=true;

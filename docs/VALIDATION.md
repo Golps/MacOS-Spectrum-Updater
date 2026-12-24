@@ -2,6 +2,14 @@
 
 [← README](../README.md)
 
+## 1.0.3 build 18
+
+The command-line group of the write-session tests now has 58 cases. The new ones cover `replace-unlisted`: complete firmware outside the catalog is refused by the normal install, the repair and the custom route, and replaced only by its own command. Known firmware, a foreign boot loader, a wrong model and an incomplete factory copy stop it before any erase. A USB dropout in the middle resumes.
+
+The stand-in for Beta 2 is a Beta 3 image with one changed header byte. We have no copy of the real Beta 2. If its layout differs from the seven known releases, the app treats the slot as damaged and offers the repair instead.
+
+The 30-minute estimate comes from a published read speed. No update with this app has been timed. None of this has run on a monitor.
+
 ## 1.0.2 build 17
 
 ### Interrupted writes, repair and custom firmware

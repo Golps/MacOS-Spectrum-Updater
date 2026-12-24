@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix='spectrum-release-') as temp:
         'The separate Factory V107 first update has simulation coverage only.\n'
         'Its private snapshot cannot be restored. Loss of power or USB during a write can prevent startup.\n'
         'Hub/PD and other model units: offline tests; physical validation outstanding.\n'
-        'Repair, custom firmware and recovery after an interruption: simulation coverage only.\n'
+        'Repair, replacing unlisted firmware, custom firmware and recovery after an interruption: simulation coverage only.\n'
         'Excluded: D01, DCA, OLED, other modified images, unknown installed releases.\n'
         'No vendor firmware is included. USB raw whole-chip automatic restore is not offered.\n\n'
         f'Guide: {guide}UPDATE-GUIDE.md\n'

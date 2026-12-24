@@ -11,7 +11,7 @@
 #include <sys/stat.h>
 #include <signal.h>
 #include <unistd.h>
-static void usage(void){puts("Spectrum Updater 1.0.2 — macOS IPS firmware tool\n"
+static void usage(void){puts("Spectrum Updater 1.0.3 — macOS IPS firmware tool\n"
 "  spectrum-updater inspect IMAGE.bin\n"
 "  spectrum-updater inspect-usb HUB_OR_PD.bin\n"
 "  spectrum-updater flash-usb HUB_OR_PD.bin --device REGISTRY_ID\n"
@@ -33,6 +33,9 @@ static void usage(void){puts("Spectrum Updater 1.0.2 — macOS IPS firmware tool
 "  spectrum-updater install-custom MODIFIED_BETA03.bin --device REGISTRY_ID\n"
 "                   --auto-model MODEL --sha256 EXPECTED_HASH --backup NEW_BACKUP.bin\n"
 "                   --label-confirm MODEL --acknowledge-custom\n"
+"  spectrum-updater replace-unlisted IMAGE.bin --device REGISTRY_ID\n"
+"                   --auto-model MODEL --sha256 EXPECTED_HASH --backup NEW_BACKUP.bin\n"
+"                   --label-confirm MODEL --acknowledge-unlisted\n"
 "  spectrum-updater restore RAW_BACKUP.bin --device REGISTRY_ID --confirm ES07D03\n"
 "                   --sha256 RAW_BACKUP_HASH --backup NEW_BACKUP.bin\n"
 "App operations use --auto-model MODEL. Both modes verify installed firmware before writes.\n"
@@ -41,6 +44,7 @@ static void usage(void){puts("Spectrum Updater 1.0.2 — macOS IPS firmware tool
 "install-v107 requires factory V107, blank FW2 or its own unfinished write, and an explicit DC cycle.\n"
 "repair writes stock firmware to a blank or damaged FW2 while the monitor runs its factory copy.\n"
 "install-custom takes a Beta03 build whose loader and component data are still stock. It is untested by the vendor.\n"
+"replace-unlisted writes stock firmware over a complete release the catalog does not know, such as Beta 2.\n"
 "install-v107 cannot restore factory state. Loss of power or USB during writing can prevent boot.\n"
 "inspect is offline; devices reads the OS registry. backup/verify enter ISP and\n"
 "can interrupt the display. flash writes scaler FW2; flash-usb writes the paired hub/PD SPI.\n"
@@ -72,7 +76,7 @@ static int check_factory_copy(sp_session *s,const char *model,char hash[65]){
         if(sp_crc32(copy,footer+4)==0)rc=0;
     }
     free(copy);
-    if(rc)snprintf(s->error,sizeof s->error,"The factory copy (FW1) is not a complete image. Repair needs it as the fallback. Nothing erased.");
+    if(rc)snprintf(s->error,sizeof s->error,"The factory copy (FW1) is not a complete image. This write needs it as the fallback. Nothing erased.");
     else if(sp_profile_for_hash(hash)&&!sp_known_model(hash,model)){
         snprintf(s->error,sizeof s->error,"The factory copy (FW1) belongs to another model than %s. Nothing erased.",model);rc=-1;
     }else printf("Factory copy: complete, SHA256 %s\n",hash);
@@ -105,17 +109,17 @@ int main(int argc,char **argv){
         fprintf(stderr,"First update requires ES07D03 label confirmation, stock Beta03, a new snapshot and acknowledgement of no restore. Nothing sent.\n");
         return 2;
     }
-    /* Two more explicit verbs, for the same reason. Custom firmware and a slot
-       that no longer identifies its monitor each need their own consent. */
-    bool custom=!strcmp(cmd,"install-custom"),repair=!strcmp(cmd,"repair");
-    if((custom||repair)&&(argc!=14||strcmp(argv[3],"--device")||strcmp(argv[5],"--auto-model")||
+    /* Three more explicit verbs, for the same reason. Custom firmware and a
+       slot that does not identify its monitor each need their own consent. */
+    bool custom=!strcmp(cmd,"install-custom"),repair=!strcmp(cmd,"repair"),unlisted=!strcmp(cmd,"replace-unlisted");
+    if((custom||repair||unlisted)&&(argc!=14||strcmp(argv[3],"--device")||strcmp(argv[5],"--auto-model")||
        strcmp(argv[7],"--sha256")||strcmp(argv[9],repair?"--snapshot":"--backup")||!argv[10][0]||
        strcmp(argv[11],"--label-confirm")||strcmp(argv[12],argv[6])||
-       strcmp(argv[13],repair?"--acknowledge-no-restore":"--acknowledge-custom"))){
+       strcmp(argv[13],repair?"--acknowledge-no-restore":unlisted?"--acknowledge-unlisted":"--acknowledge-custom"))){
         fprintf(stderr,"%s requires the model on the monitor label twice, the exact file SHA256, a new file path and its acknowledgement. Nothing sent.\n",cmd);
         return 2;
     }
-    flash=flash||custom||repair;
+    flash=flash||custom||repair||unlisted;
     if(!(inspect||inspect_backup||backup||verify||flash||restore||first)){usage();return 2;}char err[256]={0};uint8_t *image=NULL;size_t n=0;sp_image info={0};
     if(!backup){if(sp_load(file,&image,&n,SP_LIMIT-SP_BASE,err,sizeof err)||((restore||inspect_backup)?sp_validate_backup(image,n,&info,err,sizeof err):sp_validate_image(image,n,&info,err,sizeof err))){fprintf(stderr,"%s\n",err);free(image);return 1;}
         printf("Image: %s\nBytes: %zu\nSHA256: %s\nStock release: %s\nValidated: %s, %u components\nFlash interval: 0x%06X–0x%06X; %s %zu bytes\n",file,n,info.sha256,info.stock?info.stock:info.custom?"custom, modified Beta03":"experimental/unrecognized",info.custom?"outer/application CRC32, stock loader and stock component data":"outer/application CRC32, staged main-build CRC16 and component CRC16 values",info.components,SP_BASE,SP_BASE+(unsigned)n,first?"no erase, full-chip verification":"erase span",first?(size_t)SP_LIMIT:(n+SP_BLOCK-1)/SP_BLOCK*SP_BLOCK);fflush(stdout);}
@@ -186,13 +190,23 @@ int main(int argc,char **argv){
         /* A modified Beta03 fits the same models as stock Beta03. Like that
            shared image, it cannot tell them apart, so the label decides. */
         const char *profile=installed.custom?SP_BETA03_SHA256:installed.sha256;
-        if((flash||restore||auto_model)&&!sp_known_model(profile,model)){fprintf(stderr,"Automatic model identification could not recognize the installed firmware as a known compatible IPS release. Nothing erased. Keep the current firmware and retain this log.\n");goto free_backup;}
+        /* A complete release nobody pinned, such as a withdrawn beta. It cannot
+           name its model, so the label and the factory copy have to. */
+        bool outside=!installed.custom&&!sp_profile_for_hash(profile)&&sp_stock_loader(saved,size);
+        if(unlisted){
+            char factory[65];
+            if(!outside){fprintf(stderr,"FW2 does not hold unlisted firmware with the stock boot loader. Use the normal installation. Nothing erased.\n");goto free_backup;}
+            if(check_factory_copy(&s,model,factory)){fprintf(stderr,"%s\n",s.error);goto free_backup;}
+        }else if(outside&&(flash||restore)){
+            fprintf(stderr,"FW2 holds complete firmware outside the catalog, SHA256 %s. The normal installation cannot match it to a model. Nothing erased.\n",installed.sha256);goto free_backup;
+        }
+        if(!unlisted&&(flash||restore||auto_model)&&!sp_known_model(profile,model)){fprintf(stderr,"Automatic model identification could not recognize the installed firmware as a known compatible IPS release. Nothing erased. Keep the current firmware and retain this log.\n");goto free_backup;}
         if((flash||restore)&&(installed.custom||sp_label_confirmation_required(profile,target_info.custom?SP_BETA03_SHA256:target_info.sha256))&&(!label_confirm||strcmp(label_confirm,model))){
             fprintf(stderr,"The installed scaler image is shared across multiple physical model profiles. Confirm the model printed on the monitor label with --label-confirm %s before this model-specific write. Nothing erased.\n",model);
             goto free_backup;
         }
         if(label_confirm&&strcmp(label_confirm,model)){fprintf(stderr,"Physical model label confirmation does not match the selected model. Nothing erased.\n");goto free_backup;}
-        if(flash||restore||auto_model)printf("Model profile verified: %s (exact compatible installed firmware match).\n",model);
+        if(!unlisted&&(flash||restore||auto_model))printf("Model profile verified: %s (exact compatible installed firmware match).\n",model);
         printf("Current FW2: %s, SHA256 %s\n",installed.stock?installed.stock:installed.custom?"custom, modified Beta03":"unrecognized but validated container",installed.sha256);
         if(sp_save_exclusive(backup?file:out,saved,size,err,sizeof err)){fprintf(stderr,"%s\n",err);goto free_backup;}char h[65];sp_sha256(saved,size,h);
         if(backup_receipt(backup?file:out,h,installed.sha256,err,sizeof err)){fprintf(stderr,"Backup receipt failed: %s\nNothing erased.\n",err);goto free_backup;}

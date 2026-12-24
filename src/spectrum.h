@@ -50,6 +50,8 @@ typedef struct { size_t bytes, expanded_bytes; unsigned components; char sha256[
 typedef void (*sp_progress)(void *, const char *, uint32_t, uint32_t);
 int sp_validate_image(const uint8_t *, size_t, sp_image *, char *, size_t);
 bool sp_fw2_all_ff(const uint8_t *, size_t);
+/* The first block of every catalogued release is this one boot loader. */
+bool sp_stock_loader(const uint8_t *, size_t);
 int sp_validate_v107_pair(const uint8_t *, size_t, const uint8_t *, size_t, char *, size_t);
 int sp_validate_backup(const uint8_t *, size_t, sp_image *, char *, size_t);
 uint32_t sp_crc32(const uint8_t *, size_t);

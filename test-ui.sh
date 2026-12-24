@@ -17,6 +17,6 @@ build/test-update-workflow
 
 # Render the same presentation helpers used by the app, with simulated inputs.
 xcrun swiftc -module-cache-path build/module-cache -O -framework AppKit \
-  src/SpectrumBrand.swift src/GuidedUI.swift src/UpdateLog.swift src/FirmwareCatalog.swift \
+  src/SpectrumBrand.swift src/GuidedUI.swift src/UpdateLog.swift src/FirmwareCatalog.swift src/ManagedBackups.swift src/UpdateWorkflow.swift \
   tools/render_docs.swift -o build/render-docs
 build/render-docs build/ui-validation/gallery

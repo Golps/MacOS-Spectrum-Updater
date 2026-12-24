@@ -25,6 +25,7 @@ struct UpdateLogFormatter {
         case "flash", "flash-usb": title = "Starting backup and installation"
         case "verify", "verify-usb": title = "Comparing the installed firmware"
         case "install-custom": title = "Starting backup and custom installation"
+        case "replace-unlisted": title = "Starting backup and replacement of unlisted firmware"
         case "repair": title = "Checking the monitor for a repair"
         case "restore": title = "Starting backup and restoration"
         default: title = "Starting monitor maintenance"

@@ -47,14 +47,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var repairImage: FirmwareRelease? {
         release.component == .scaler && !release.isCustom && release.models.contains(selectedModel) && checkedFiles[release.id] != nil ? release : nil
     }
-    private var repairing: Bool {
-        guard slot != .usable, repairImage != nil, let owner = slotOwner, let monitor = selectedMonitor else { return false }
+    private var repairing: Bool { slot.needsRepair && slotApplies }
+    private var replacingUnlisted: Bool { slot == .unlisted && slotApplies }
+    private var slotApplies: Bool {
+        guard repairImage != nil, let owner = slotOwner, let monitor = selectedMonitor else { return false }
         return owner.serial == monitor.serial && owner.product == monitor.product
     }
     private var canCancel: Bool { factoryStep?.canCancel == true || prompt?.canCancel == true }
     private var completedTitle = "Installation completed"
     private var completedMessage = ""
     private var workingTitle = "Updating the monitor"
+    private var workingNote = ""
     private var factoryStep: FactoryStep?
     private var prompt: SessionPrompt?
     private var slot: UpdateSlot = .usable
@@ -83,7 +86,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         submenu.addItem(withTitle: "Quit Spectrum Updater", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         root.submenu = submenu
         menu.addItem(root)
+        let help = NSMenuItem()
+        let helpMenu = NSMenu(title: "Help")
+        for (index, link) in HelpLink.allCases.enumerated() {
+            let item = helpMenu.addItem(withTitle: link.title, action: #selector(openHelp(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+        }
+        help.submenu = helpMenu
+        menu.addItem(help)
         app.mainMenu = menu
+        app.helpMenu = helpMenu
 
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 840, height: 740), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         window.title = "Spectrum Updater"
@@ -100,6 +113,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ui.firmwarePopup.addItems(withTitles: FirmwareCatalog.entries.map(\.title))
         ui.importButton.target = self
         ui.importButton.action = #selector(importFirmware)
+        ui.findButton.target = self
+        ui.findButton.action = #selector(findFirmware)
+        ui.recoveryButton.target = self
+        ui.recoveryButton.action = #selector(openRecovery)
         ui.modelPopup.target = self
         ui.modelPopup.action = #selector(modelChanged)
         ui.firmwarePopup.target = self
@@ -131,6 +148,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         discoveryTimer = Timer.scheduledTimer(withTimeInterval: 6, repeats: true) { [weak self] _ in
             guard let self, !self.busy else { return }
             self.discoverConnections(quiet: true)
+        }
+    }
+
+    @objc private func openHelp(_ sender: NSMenuItem) {
+        guard HelpLink.allCases.indices.contains(sender.tag) else { return }
+        open(HelpLink.allCases[sender.tag])
+    }
+    @objc private func findFirmware() { open(.firmware) }
+    @objc private func openRecovery() { open(.recovery) }
+    private func open(_ link: HelpLink) {
+        if !NSWorkspace.shared.open(link.url) {
+            ui.appendLog(.init(text: "Couldn’t open your browser. The page is \(link.url.absoluteString)", tone: .error))
         }
     }
 
@@ -388,6 +417,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return false
     }
 
+    // With no other screen, black means the person cannot see an instruction.
+    private func confirmScreen() -> Bool {
+        let key = NSDeviceDescriptionKey("NSScreenNumber")
+        let screens = NSScreen.screens
+        let builtIn = screens.contains { screen in
+            (screen.deviceDescription[key] as? NSNumber).map { CGDisplayIsBuiltin($0.uint32Value) != 0 } ?? false
+        }
+        guard screens.count < 2, !builtIn else { return true }
+        return confirm(title: "Is the Spectrum your only screen?", message: UpdateTime.onlyScreen, button: "Continue")
+    }
+
     private func confirmPhysicalModel() -> Bool {
         confirmationOpen = true
         render()
@@ -476,6 +516,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         comparison = nil
         stage = .working
         workingTitle = "Repairing with \(entry.displayVersion)"
+        workingNote = UpdateTime.working
         problem = ""
         progressValue = nil
         activity = "Checking the monitor and its factory firmware…"
@@ -525,7 +566,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.factoryStep = nil
             do { try ManagedBackups.saveFactoryLog(output, snapshot: snapshot) }
             catch { self.ui.appendLog(.init(text: "Could not save the private session log. Use Copy Log.", tone: .error)) }
-            self.alertUser()
             if result == 0 || FactoryStep.verified(output) {
                 self.completedTitle = "\(entry.displayVersion) installed"
                 self.completedMessage = result == 0
@@ -556,11 +596,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let image = try checkedFirmware(entry)
             let review = UpdateReview.message(model: selectedModel, port: connections.count > 1 ? monitor.locationID : nil,
                                               firmware: entry.selectionTitle, component: entry.component)
-            if entry.component == .scaler && !confirmPhysicalModel() { return }
-            let repair = repairing
+            if entry.component == .scaler && (!confirmScreen() || !confirmPhysicalModel()) { return }
+            let repair = repairing, unlisted = replacingUnlisted
             let choice: InstallChoice
             if repair {
                 choice = reviewRepair(entry, message: slot.review(model: selectedModel, port: connections.count > 1 ? monitor.locationID : nil, release: entry))
+            } else if unlisted {
+                let warning = UnlistedFirmware.warning(model: selectedModel, port: connections.count > 1 ? monitor.locationID : nil, release: entry)
+                choice = acceptWarning(title: "Replace unlisted firmware?", message: warning, button: "Back Up and Replace") ? .normal : .cancel
             } else if entry.isCustom {
                 choice = confirmCustom(review) ? .normal : .cancel
             } else {
@@ -580,14 +623,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let pending = try ManagedBackups.prepare(for: monitor, firmware: entry)
             stage = .working
             workingTitle = "Installing \(entry.displayVersion)"
+            workingNote = entry.component == .scaler ? UpdateTime.working : UpdateTime.comparing
             problem = ""
             progressValue = nil
             activity = "Checking the monitor and preparing its backup…"
             completedTitle = "\(entry.displayVersion) installed"
             completedMessage = entry.isCustom ? CustomFirmware.completed : "The selected vendor firmware passed write and readback verification."
-            var args = [entry.isCustom ? "install-custom" : entry.component == .scaler ? "flash" : "flash-usb", image.path, "--device", monitor.registryID, "--auto-model", selectedModel, "--sha256", entry.sha256, "--backup", pending.url.path]
+            var args = [unlisted ? "replace-unlisted" : entry.isCustom ? "install-custom" : entry.component == .scaler ? "flash" : "flash-usb", image.path, "--device", monitor.registryID, "--auto-model", selectedModel, "--sha256", entry.sha256, "--backup", pending.url.path]
             if entry.component == .scaler { args += ["--label-confirm", selectedModel] }
             if entry.isCustom { args.append("--acknowledge-custom") }
+            if unlisted { args.append("--acknowledge-unlisted") }
             run(args, maintenance: true) { result, output in
                 self.finishWrite(result: result, output: output, pending: pending, monitor: monitor, target: entry)
             }
@@ -624,7 +669,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             render()
         } else {
             comparison = nil
+            let unlisted = slot == .unlisted
             showProblem(FailureNotice.explanation(output), operation: restoring ? .restore : .install, output: output, maintenance: true)
+            if unlisted && UnlistedFirmware.remains(output) { slot = .unlisted }
             if let backupIssue { problem += "\n\nSaved-backup record: \(backupIssue)" }
             render()
         }
@@ -636,13 +683,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let saved = backups[ui.backupPopup.indexOfSelectedItem]
         do {
             let image = try ManagedBackups.validateForRestore(saved, monitor: monitor)
-            guard confirmPhysicalModel() else { return }
+            guard confirmScreen(), confirmPhysicalModel() else { return }
             let review = UpdateReview.message(model: selectedModel, port: connections.count > 1 ? monitor.locationID : nil,
                                               firmware: "Scaler backup · \(saved.displayTitle)", component: .scaler, restoring: true)
             guard confirm(title: "Restore the saved firmware?", message: review + "\n\nThis backup matches the monitor’s USB serial.", button: "Back Up and Restore") else { return }
             let pending = try ManagedBackups.prepare(for: monitor, firmware: nil)
             stage = .working
             workingTitle = "Restoring the saved firmware"
+            workingNote = UpdateTime.working
             problem = ""
             activity = "Checking the monitor and saved backup…"
             progressValue = nil
@@ -664,6 +712,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard confirm(title: "Compare the installed firmware?", message: "The installation already included a readback check of this component. This optional additional comparison enters monitor maintenance mode, can interrupt the picture, and needs another 10-second DC power cycle when it finishes. It compares the installed bytes with \(entry.title).", button: "Compare Firmware") else { return }
             stage = .working
             workingTitle = "Comparing installed firmware"
+            workingNote = UpdateTime.comparing
             activity = "Reading firmware for comparison…"
             progressValue = nil
             run([entry.component == .scaler ? "verify" : "verify-usb", image.path, "--device", monitor.registryID, "--auto-model", selectedModel], maintenance: true) { result, output in
@@ -702,7 +751,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             presentation = GuidedPresentation(step: 1, title: "Checking the updater", message: "Looking for your monitor’s USB connection.", activity: activity, primaryTitle: "Checking…", running: true)
         case .working:
             let cancel = canCancel
-            presentation = GuidedPresentation(step: 3, title: factoryStep?.title ?? prompt?.title ?? workingTitle, message: factoryStep?.message ?? prompt?.message ?? "Keep monitor power and USB connected. The picture can go black during maintenance. Wait for the app to finish before disconnecting anything.", activity: activity, primaryTitle: cancel ? "Cancel" : "Please Wait…", primaryEnabled: cancel, running: true, progress: progressValue, cancellable: cancel)
+            presentation = GuidedPresentation(step: 3, title: factoryStep?.title ?? prompt?.title ?? workingTitle, message: factoryStep?.message ?? prompt?.message ?? "Keep monitor power and USB connected. The picture can go black during maintenance. Wait for the app to finish before disconnecting anything." + workingNote, activity: activity, primaryTitle: cancel ? "Cancel" : "Please Wait…", primaryEnabled: cancel, running: true, progress: progressValue, cancellable: cancel)
         case .powerCycle:
             presentation = .restart(title: completedTitle, result: completedMessage, scaler: completedScaler, beta03: completedBeta03, enabled: process == nil)
         case .finished:
@@ -737,7 +786,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         ui.firmwarePopup.isEnabled = !busy && !cyclePending
         ui.refreshButton.isEnabled = !busy && !cyclePending
         ui.devicePopup.isEnabled = !busy && !cyclePending
-        ui.recoveryButton.isEnabled = false
+        ui.recoveryButton.isHidden = !(stage == .factoryRecovery || (stage == .issue && (failedOperation == .install || failedOperation == .restore)))
+        ui.recoveryButton.isEnabled = !busy
+        ui.findButton.isHidden = checkedFiles[release.id] != nil
         ui.importButton.isEnabled = !busy && !cyclePending
         ui.modelPopup.isEnabled = !busy && !cyclePending
         ui.restoreButton.isEnabled = !busy && !cyclePending && uniqueSelectedSerial && !backups.isEmpty
@@ -796,14 +847,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     self.ui.appendLog(.init(text: p.terminationStatus == 0 ? "Operation completed successfully" : "Operation stopped with an error", tone: p.terminationStatus == 0 ? .success : .error))
                 }
                 self.process = nil
+                if maintenance { self.alertUser(chimes: 3) }
                 done(p.terminationStatus, output)
                 if args.first != "devices" { self.render() }
             }
         }
     }
 
-    private func alertUser() {
-        NSSound(named: "Glass")?.play()
+    // One chime asks for something now. Three mean the operation has ended.
+    private func alertUser(chimes: Int = 1) {
+        for index in 0..<chimes {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2 * Double(index)) {
+                let sound = NSSound(named: "Glass")
+                sound?.stop()
+                sound?.play()
+            }
+        }
         NSApplication.shared.requestUserAttention(.criticalRequest)
     }
 

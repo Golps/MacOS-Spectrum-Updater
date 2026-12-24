@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parents[1]
 info = plistlib.loads((root / "Info.plist").read_bytes())
 version = info["CFBundleShortVersionString"]
 build = info["CFBundleVersion"]
-assert (version, build) not in {("1.0", "15"), ("1.0.1", "16")}, "Do not reuse the published build identity"
+assert (version, build) not in {("1.0", "15"), ("1.0.1", "16"), ("1.0.2", "17")}, "Do not reuse the published build identity"
 assert f"{version} — build {build}" in (root / f"docs/releases/{version}.md").read_text()
 assert f"UPDATER {version} " in (root / "Start-here.txt").read_text()
 assert f"build {build}" in (root / "Start-here.txt").read_text()

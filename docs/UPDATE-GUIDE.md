@@ -2,7 +2,7 @@
 
 [← README](../README.md) · [Compatibility](COMPATIBILITY.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
-This guide covers source version 1.0.2, build 17. A normal ES07D03 scaler update has been reported on hardware with an earlier build, before the write order changed. The Factory V107 option, repairs, custom firmware, hub and PD updates, and other monitor models still need physical validation with this app.
+This guide covers source version 1.0.3, build 18. A normal ES07D03 scaler update has been reported on hardware with an earlier build, before the write order changed. The Factory V107 option, repairs, replacing unlisted firmware, custom firmware, hub and PD updates, and other monitor models still need physical validation with this app.
 
 ## Before you begin
 
@@ -12,7 +12,8 @@ This guide covers source version 1.0.2, build 17. A normal ES07D03 scaler update
 - **MacBook lid open.** With the lid closed, macOS sleeps when the monitor goes dark. The app refuses to start.
 - Stable monitor power and Mac power. For Factory V107, hub or PD updates, power the Mac independently of the monitor's PD port.
 - A direct USB upstream **data** connection. A video-only HDMI/DisplayPort cable cannot carry the updater's USB commands.
-- Time to leave the operation uninterrupted and complete the power-cycle instructions.
+- Time to leave the operation uninterrupted and complete the power-cycle instructions. Allow about 30 minutes for a scaler update. That is an estimate from a [published read speed](https://github.com/niklas389/dough_es07d03_firmware/blob/main/docs/flash-reference.md), not a measurement with this app.
+- **A second screen if you can.** If the Spectrum is the Mac’s only screen, it can go black and hide the app. The app warns you first. Turn on the Mac’s sound and do not play it through the monitor. One chime means the app needs you. Three chimes mean the operation has ended. After a scaler update, unplug the monitor’s DC power for 10 seconds then and reconnect it.
 
 **A power loss while writing can leave the monitor unable to start.** The design should leave the factory firmware in charge, but no monitor has confirmed that. Start only when the Mac and monitor can stay powered and the USB connection is stable. [Read the interruption guidance](RECOVERY.md#if-power-or-usb-is-lost).
 
@@ -39,7 +40,7 @@ ZIPs are unpacked automatically. Supported USB installers are parsed as data, ne
 
 Importing a second component keeps the previously loaded components. A new file for the same component replaces that component's selection. When multiple components are loaded, choose the desired component from the firmware menu.
 
-The app includes no firmware binaries and does not download them automatically. [Supported releases and vendor links →](FIRMWARE.md)
+The app includes no firmware binaries and does not download them automatically. **Find Vendor Firmware** opens the list of downloads in your browser. [Supported releases and vendor links →](FIRMWARE.md)
 
 ## 3. Connect and review
 
@@ -79,7 +80,7 @@ An unknown image, incompatible profile, unsupported chip/layout, protected SPI s
 | **Reconnect the USB cable** | USB dropped out while writing. Leave monitor power on and plug USB back into the same port within 10 minutes. The update continues. |
 | **Power cycle the monitor** | The monitor restarted during the write. Unplug DC for 10 seconds and reconnect it. The update continues. |
 
-A sound plays when you need to act.
+One chime plays when you need to act. Three play when the operation ends.
 
 ### Factory V107 first update
 
@@ -105,6 +106,16 @@ The app offers this when the update slot is empty, damaged or left unfinished. A
 3. The app checks that the monitor’s factory firmware is complete and, when it is a known release, that it belongs to the selected model. Then it saves the slot for diagnosis, writes it again and verifies it.
 
 The repair stops before writing if the factory firmware is incomplete, because the monitor would have nothing to fall back on. The saved slot cannot be restored. This route has been tested in simulation only. On an ES07D03 whose Information screen shows V107, choose **Factory V107…** instead.
+
+### Replace unlisted firmware
+
+Some monitors run a vendor release that this app does not know, such as Beta 2 from the 2023 open beta. The normal installation stops before writing, because it cannot tell which model that firmware is for.
+
+1. Complete the power cycle the app asks for, choose **Review Installation** and install again.
+2. Type the model from the label and read the warning. **Cancel** is the default. Choose **Back Up and Replace** to continue.
+3. The app checks that the installed firmware is complete and has the vendor’s boot loader. It also checks that the factory firmware is complete and, when it is a known release, that it belongs to the selected model. Then it saves a backup, writes the vendor firmware and verifies it.
+
+**You can’t go back to the unlisted release with this app.** Restore accepts only listed releases, so the backup is kept as a record. We have no copy of Beta 2, so this route has been tested in simulation with a stand-in only.
 
 ### Custom firmware
 
@@ -164,7 +175,7 @@ Do not start another component until the preceding component's power cycle is co
 
 ![Verification error and recovery advice](assets/07-error-dark.png)
 
-**Show Backups in Finder** opens the local backup folder. The app can restore a matching scaler backup when it can uniquely identify the monitor. USB backups are retained for diagnosis. If your monitor lacks a unique serial, use a compatible vendor file to revert. After an unfinished scaler update, use [the repair](#repair-the-update-slot).
+**Open Recovery Guide** opens the [recovery page](RECOVERY.md) in your browser. The **Help** menu links to every guide. **Show Backups in Finder** opens the local backup folder. The app can restore a matching scaler backup when it can uniquely identify the monitor. USB backups are retained for diagnosis. If your monitor lacks a unique serial, use a compatible vendor file to revert. After an unfinished scaler update, use [the repair](#repair-the-update-slot).
 
 A failed operation offers an action specific to that step. Complete any required power cycle before returning to review. Retrying a comparison only reads firmware. To retry a write, review the selection and confirmation again.
 

@@ -47,7 +47,7 @@ The selector contains only profiles the engine can actually authorize. It intent
 
 ## Installed firmware matters
 
-Automatic compatibility identification validates the installed scaler image against known release hashes/profiles. An older factory image outside the catalog, a damaged image, or an unknown custom build can prevent installation even on a listed model.
+Automatic compatibility identification validates the installed scaler image against known release hashes/profiles. A complete release outside the catalog, such as Beta 2, stops the normal installation. You can [replace it](UPDATE-GUIDE.md#replace-unlisted-firmware) after an extra confirmation if its boot loader is the vendor’s. An unknown custom build can still prevent installation on a listed model.
 
 Some recognized scaler images are shared across compatible models. Those establish a compatible profile, not a uniquely proven physical label. The user must select the model on the monitor itself.
 

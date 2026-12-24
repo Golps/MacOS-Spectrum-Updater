@@ -22,7 +22,26 @@ import Foundation
             let review = slot.review(model: "ES07D03", port: "fixture-b", release: FirmwareCatalog.beta03)
             precondition(review.contains("ES07D03 · USB port fixture-b") && review.contains("simulation only") && review.contains("cannot use the saved slot"))
         }
+        // Complete firmware outside the catalog returns to an ordinary install.
+        precondition(RecoveryAction.next(for: .install, needsCycle: true, canCompare: false, slot: .unlisted, canRepair: true) == .acknowledgeCycle)
+        precondition(RecoveryAction.next(for: .install, needsCycle: false, canCompare: false, slot: .unlisted, canRepair: true) == .reviewInstall)
+        precondition(RecoveryAction.next(for: .install, needsCycle: false, canCompare: false, slot: .unlisted, canRepair: false) == .chooseFile)
+        precondition(!UpdateSlot.unlisted.needsRepair && !UpdateSlot.usable.needsRepair && UpdateSlot.damaged.needsRepair)
+        let outside = "FW2 holds complete firmware outside the catalog, SHA256 ab. The normal installation cannot match it to a model. Nothing erased."
+        precondition(FailureNotice.explanation(outside).contains("Beta 2") && FailureNotice.describe(.install, output: outside).title == "Stopped before writing")
+        let replace = UnlistedFirmware.warning(model: "ES07D03", port: "fixture-b", release: FirmwareCatalog.beta03)
+        precondition(replace.contains("USB port fixture-b") && replace.contains("can’t go back") && replace.contains("simulation only"))
+        precondition(UnlistedFirmware.remains("USB request failed. Nothing erased.") && !UnlistedFirmware.remains("FW2 is incomplete. After"))
+        precondition(!UnlistedFirmware.remains("FW2 does not hold unlisted firmware with the stock boot loader."))
+        precondition(!UnlistedFirmware.remains("Programming and full erase-span readback succeeded.\nSession cleanup errors: 1."))
+        for link in HelpLink.allCases {
+            let page = link.rawValue.split(separator: "#")[0]
+            precondition(FileManager.default.fileExists(atPath: "docs/" + page), link.rawValue)
+            precondition(link.url.scheme == "https" && !link.title.isEmpty)
+        }
+
         let slots: [(String, UpdateSlot)] = [
+            (outside, .unlisted),
             ("FW2 appears blank. Both 4 MiB reads returned only 0xFF. Nothing erased.", .blank),
             ("Current FW2 validation failed: Current FW2 footer invalid", .damaged),
             ("Programming 1/2\nUSB request failed\nFW2 is incomplete. After the power cycle", .incomplete),
@@ -75,9 +94,11 @@ import Foundation
         precondition(anonymous.matches(device("4", ""), uniqueSerial: false, hasSnapshot: true))
         precondition(!anonymous.matches(device("5", ""), uniqueSerial: false, hasSnapshot: true))
         let d03 = UpdateReview.message(model: "ES07D03", port: nil, firmware: "Scaler · V108", component: .scaler)
+        precondition(d03.contains("about 30 minutes"))
         precondition(d03.contains("one ES07D03") && !d03.contains("USB port"))
         precondition(d03.contains("A power loss can prevent startup") && d03.contains("Automatic recovery is unknown"))
         let hub = UpdateReview.message(model: "ES07D02", port: "fixture-b", firmware: "USB hub 06A4", component: .hub)
+        precondition(!hub.contains("minutes"))
         precondition(hub.contains("ES07D02 · USB port fixture-b") && hub.contains("USB hub 06A4") && hub.contains("simulation only"))
         let restore = UpdateReview.message(model: "ES07E30", port: nil, firmware: "V108", component: .scaler, restoring: true)
         precondition(restore.contains("restore the saved scaler backup") && restore.contains("Tested offline"))

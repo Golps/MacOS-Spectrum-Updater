@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0.3 — build 18
+
+- Replace complete vendor firmware that the app does not know, such as Beta 2, after a separate warning. The app checks the boot loader and the factory firmware first and saves a backup. Earlier versions refused these monitors.
+- Play three chimes when an update, repair, restore or comparison ends. One chime still means the app needs you.
+- Give a time estimate for scaler updates, and warn before starting when the Mac has no other screen.
+- Link to the vendor downloads, the recovery guide and the other guides from the app.
+
 ## 1.0.2 — build 17
 
 ### Safer scaler writes

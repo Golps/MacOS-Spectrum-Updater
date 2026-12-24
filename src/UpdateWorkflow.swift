@@ -12,7 +12,9 @@ enum RecoveryAction: Equatable {
     static func next(for operation: FailedOperation, needsCycle: Bool, canCompare: Bool,
                      slot: UpdateSlot = .usable, canRepair: Bool = false) -> Self {
         if needsCycle { return .acknowledgeCycle }
-        if slot != .usable && (operation == .install || operation == .restore) { return canRepair ? .reviewRepair : .chooseFile }
+        if slot != .usable && (operation == .install || operation == .restore) {
+            return !canRepair ? .chooseFile : slot == .unlisted ? .reviewInstall : .reviewRepair
+        }
         switch operation {
         case .fileImport: return .chooseFile
         case .discovery: return .refresh
@@ -37,15 +39,19 @@ enum RecoveryAction: Equatable {
 }
 
 // What the engine reported about the monitor's update slot (FW2). Only a slot
-// without complete firmware can be repaired, and the engine checks it again.
+// without complete firmware can be repaired. A complete release the catalog
+// does not know can be replaced instead. The engine checks either claim again.
 enum UpdateSlot: Equatable {
-    case usable, blank, damaged, incomplete
+    case usable, blank, damaged, incomplete, unlisted
+
+    var needsRepair: Bool { self != .usable && self != .unlisted }
 
     static func after(_ output: String) -> Self {
         for line in output.split(separator: "\n").reversed() {
             if line.hasPrefix("FW2 is incomplete.") { return .incomplete }
             if line.hasPrefix("FW2 appears blank.") { return .blank }
             if line.hasPrefix("Current FW2 validation failed:") { return .damaged }
+            if line.hasPrefix("FW2 holds complete firmware outside the catalog,") { return .unlisted }
         }
         return .usable
     }
@@ -53,14 +59,52 @@ enum UpdateSlot: Equatable {
     func review(model: String, port: String?, release: FirmwareRelease) -> String {
         let reason: String
         switch self {
-        case .usable: reason = ""
+        case .usable, .unlisted: reason = ""
         case .blank: reason = "The update slot is empty. That can be normal on a monitor that was never updated."
         case .damaged: reason = "The update slot holds incomplete or unknown data. An interrupted update can cause this."
         case .incomplete: reason = "The last update did not finish."
         }
         let connection = port.map { " · USB port \($0)" } ?? ""
-        return "\(model)\(connection)\n\(release.selectionTitle)\n\n\(reason) The updater checks that the monitor’s factory firmware is complete, saves the slot for diagnosis, then writes and verifies this firmware. Restore cannot use the saved slot.\n\nTested in simulation only. Keep power and USB connected until it finishes. A power loss can prevent startup."
+        return "\(model)\(connection)\n\(release.selectionTitle)\n\n\(reason) The updater checks that the monitor’s factory firmware is complete, saves the slot for diagnosis, then writes and verifies this firmware. Restore cannot use the saved slot.\n\nTested in simulation only. \(UpdateTime.scaler) Keep power and USB connected until it finishes. A power loss can prevent startup."
     }
+}
+
+enum UnlistedFirmware {
+    static func warning(model: String, port: String?, release: FirmwareRelease) -> String {
+        let connection = port.map { " · USB port \($0)" } ?? ""
+        return "\(model)\(connection)\n\(release.selectionTitle)\n\nThe monitor runs complete firmware that this app doesn’t know, such as Beta 2. It can’t tell which model that firmware is for, so check the label on the monitor once more.\n\nThe updater checks that the factory firmware is complete, saves a verified backup, then writes and verifies this firmware. Restore cannot use the backup, so you can’t go back to the firmware you have now.\n\nTested in simulation only. \(UpdateTime.scaler) Keep power and USB connected until it finishes. A power loss can prevent startup."
+    }
+    // An attempt that stopped before writing leaves the slot as it was.
+    static func remains(_ output: String) -> Bool {
+        UpdateSlot.after(output) == .usable && !output.contains("does not hold unlisted firmware") && !output.contains("readback succeeded.")
+    }
+}
+
+// Two 4 MiB reads at the published 9 KiB/s take 15 minutes. Writing and
+// checking the package comes on top. No monitor has been timed.
+enum UpdateTime {
+    static let scaler = "Allow about 30 minutes."
+    static let working = " A scaler update takes about 30 minutes. Three chimes mean it has ended."
+    static let comparing = " Three chimes mean it has ended."
+    static let onlyScreen = "This Mac has no other screen. The Spectrum can go black, and you won’t see this window until its power cycle. Turn the Mac’s sound on and don’t play it through the monitor. One chime means the app needs you, usually for the USB cable or a power cycle. Three chimes mean the update has ended: unplug the monitor’s DC power for 10 seconds, then reconnect it. Connect a second screen if you can."
+}
+
+// The guides live in the repository, so links stay right after a release.
+enum HelpLink: String, CaseIterable {
+    case firmware = "FIRMWARE.md#vendor-source-pages"
+    case guide = "UPDATE-GUIDE.md"
+    case troubleshooting = "TROUBLESHOOTING.md"
+    case recovery = "RECOVERY.md"
+
+    var title: String {
+        switch self {
+        case .firmware: return "Find Vendor Firmware"
+        case .guide: return "Update Guide"
+        case .troubleshooting: return "Troubleshooting"
+        case .recovery: return "Recovery Guide"
+        }
+    }
+    var url: URL { URL(string: "https://github.com/Golps/MacOS-Spectrum-Updater/blob/main/docs/" + rawValue)! }
 }
 
 enum CustomFirmware {
@@ -140,7 +184,8 @@ enum UpdateReview {
             evidence = "Tested offline. A scaler update on this model with this app has yet to be confirmed."
         }
         let operation = restoring ? "restore the saved scaler backup" : "install this component"
-        return "\(model)\(connection)\n\(firmware)\n\n\(evidence)\n\nThe updater will check compatibility, save a verified backup, then \(operation) and verify it. Keep power and USB connected until it finishes. A power loss can prevent startup. Automatic recovery is unknown."
+        let time = component == .scaler ? " " + UpdateTime.scaler : ""
+        return "\(model)\(connection)\n\(firmware)\n\n\(evidence)\n\nThe updater will check compatibility, save a verified backup, then \(operation) and verify it.\(time) Keep power and USB connected until it finishes. A power loss can prevent startup. Automatic recovery is unknown."
     }
 }
 
@@ -251,11 +296,17 @@ struct FailureNotice {
         if output.contains("FW2 is incomplete.") {
             return "The update slot was only partly written."
         }
+        if output.contains("FW2 holds complete firmware outside the catalog,") {
+            return "The monitor runs complete firmware that this app doesn’t know, such as Beta 2. You can still replace it with the vendor firmware you chose. Install again and read the extra warning."
+        }
+        if output.contains("does not hold unlisted firmware") {
+            return "The monitor’s firmware no longer needs the extra step. Use the normal installation."
+        }
         if output.contains("needs no repair") {
             return "The update slot already holds complete firmware. Use the normal installation."
         }
         if output.contains("factory copy (FW1) is not a complete image") {
-            return "The monitor’s factory firmware isn’t complete, so a failed repair would have nothing to fall back on. Keep the log and read the recovery guide."
+            return "The monitor’s factory firmware isn’t complete, so a failed write would leave nothing to fall back on. Keep the log and read the recovery guide."
         }
         if output.contains("factory copy (FW1) belongs to another model") {
             return "The monitor’s factory firmware belongs to another model. Check the model on the monitor label."
