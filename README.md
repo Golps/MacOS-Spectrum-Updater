@@ -62,7 +62,7 @@ A monitor can work from its factory firmware (FW1) while the update slot (FW2) a
 
 **The normal installer and Restore stop on blank FW2** and the app offers a repair instead. For a monitor on V107, use the option below. For any other factory version, see [Repair the update slot](docs/UPDATE-GUIDE.md#repair-the-update-slot).
 
-**Source build 1.0.2 adds a separate Factory V107… option.** It is limited to the ES07D03 label, a matching factory image and loader, an unused slot (or one left by its own interrupted write), a supported flash chip, a single USB connection, and the original V108 Beta 3 package. Allow about 70 minutes. The app saves a private snapshot and prompts for a planned power cycle before writing. It skips erases, writes and checks the length page first, then verifies the whole chip. Restart again only when the app confirms success and prompts you. Restore cannot use the snapshot.
+**Version 1.0.2 adds a separate Factory V107… option.** It is limited to the ES07D03 label, a matching factory image and loader, an unused slot (or one left by its own interrupted write), a supported flash chip, a single USB connection, and the original V108 Beta 3 package. Allow about 70 minutes. The app saves a private snapshot and prompts for a planned power cycle before writing. It skips erases, writes and checks the length page first, then verifies the whole chip. Restart again only when the app confirms success and prompts you. Restore cannot use the snapshot.
 
 **Tested in simulation only.** The owner used a different tool. We have no physical validation of this route in Spectrum Updater. [Read the requirements and prompts](docs/UPDATE-GUIDE.md#factory-v107-first-update) and [what can stop the update](docs/TROUBLESHOOTING.md#fw2-appears-blank).
 
@@ -82,7 +82,7 @@ Hub **06A4** and PD **0A.89.17.02 / 0A.89.19.02** are catalogued for these profi
 ## Download and open
 
 1. Open [Releases](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest).
-2. Download the macOS ZIP from the release assets and extract it. The 1.0.1 download predates the Factory V107 option.
+2. Download the macOS ZIP from the release assets and extract it. The Factory V107 option, repair and custom firmware need 1.0.2 or later.
 3. Move **Spectrum Updater.app** to Applications, if desired, and open it.
 4. Obtain the original firmware package appropriate to your monitor. Use the [vendor links and supported file list](docs/FIRMWARE.md).
 5. Follow the [update guide](docs/UPDATE-GUIDE.md).

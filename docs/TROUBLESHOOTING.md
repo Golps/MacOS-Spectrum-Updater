@@ -42,7 +42,7 @@ If the installed scaler image is an unrecognized older factory release, the engi
 
 A monitor may be running factory firmware in FW1 while FW2, the separate 4 MiB update slot, appears empty. [@ad-walker reported this on one ES07D03 with V107](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) using a separate tool. A read fault can also return only `0xFF`.
 
-The **source build** distinguishes these results. The published 1.0.1 app may instead report an invalid FW2 footer or a profile mismatch.
+Version 1.0.2 distinguishes these results. Version 1.0.1 may instead report an invalid FW2 footer or a profile mismatch.
 
 | Result | What it means |
 | --- | --- |
@@ -67,7 +67,7 @@ A power-cycle timeout, **Cancel** or a different USB route ends the operation be
 
 ## Flash-access enable mismatch
 
-This is a later step, after a verified backup. The updater requires the entire requested register value to read back correctly. The source build logs the original, requested and observed values, attempt number and milliseconds since the updater began ISP preflight. The clock starts after opening the USB bridge, so it cannot measure time since DC power or USB discovery.
+This is a later step, after a verified backup. The updater requires the entire requested register value to read back correctly. Version 1.0.2 logs the original, requested and observed values, attempt number and milliseconds since the updater began ISP preflight. The clock starts after opening the USB bridge, so it cannot measure time since DC power or USB discovery.
 
 One V107 owner reported different readings early and late in startup. The timing window and cause are unknown. The owner observed success about 0.2 seconds after USB detection. This is a single observation, not a deadline. The app retains its existing 200 ms and 50 ms entry waits. A narrower window can cause a safe stop. The factory route always asks for a DC cycle before programming. Every other scaler write asks for one only when the running firmware refuses flash access. The app logs time from detection of the returning bridge to successful setup. Never try to time a normal installation to power-on. Keep the setup readings and note changes in USB hub visibility after restart.
 

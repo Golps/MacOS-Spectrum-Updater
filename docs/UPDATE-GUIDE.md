@@ -20,7 +20,7 @@ For hub/PD, prefer USB-B for data and HDMI/DisplayPort for video, and disconnect
 
 ## 1. Download and open the app
 
-Use the versioned macOS ZIP on [Releases](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest), extract it and open **Spectrum Updater.app**. Version 1.0.1 does not include the Factory V107 option. For a newer source build see [Building](BUILDING.md).
+Use the versioned macOS ZIP on [Releases](https://github.com/Golps/MacOS-Spectrum-Updater/releases/latest), extract it and open **Spectrum Updater.app**. The Factory V107 option, repair and custom firmware need 1.0.2 or later. To build it yourself, see [Building](BUILDING.md).
 
 The binary is ad-hoc signed and is not notarized by Apple. If macOS prevents opening it, first try to open it normally, then check System Settings → Privacy & Security for **Open Anyway**. The exact prompt depends on the macOS version and quarantine state. Building from source is another option.
 
