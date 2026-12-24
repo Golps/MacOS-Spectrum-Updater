@@ -22,8 +22,10 @@ import Foundation
   try changed.write(to:loose)
   let offered=try VendorImport.load(loose)
   precondition(offered.count == 1 && offered[0].release.isCustom && offered[0].data == changed); assertions += 1
-  try changed.dropLast().write(to:loose)
-  do { _ = try VendorImport.load(loose); fatalError("Wrong size accepted") } catch FirmwareCatalogError.unknownFirmware { assertions += 1 }
+  // A URL keeps the first file size it read, so the short file gets its own.
+  let short=folder.appendingPathComponent("short.bin")
+  try changed.dropLast().write(to:short)
+  do { _ = try VendorImport.load(short); fatalError("Wrong size accepted") } catch FirmwareCatalogError.unknownFirmware { assertions += 1 }
   print("{\"assertions\":\(assertions),\"hardware_access\":false,\"vendor_packages\":9}")
  }
 }
