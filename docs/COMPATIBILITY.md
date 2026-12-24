@@ -6,7 +6,7 @@
 
 | Model | Panel family | Finish | Accepted scaler releases | Physical validation |
 | --- | --- | --- | --- | --- |
-| ES07D03 | 27-inch IPS, 3840×2160, 144 Hz | Matte | V105, V106, V108, V108 Beta 3 | Reported successful scaler update on one unit |
+| ES07D03 | 27-inch IPS, 3840×2160, 144 Hz | Matte | V105, V106, V108, V108 Beta 3 | Reported successful scaler update on one unit with an earlier build |
 | ES07DC9 | 27-inch IPS, 3840×2160, 144 Hz | Glossy | Glossy V101, shared V108 Beta 3 | One Beta 3 update [reported with another Mac tool](https://github.com/mxfh/spectrum-one-macos-firmware) |
 | ES07E30 | 27-inch IPS, 3840×2160, 144 Hz | Gorilla Glass | V108, shared V108 Beta 3 | Not yet documented |
 | ES07D02 | 27-inch IPS, 2560×1440, 280 Hz | Matte | QHD V101, QHD Beta 1 | Not yet documented |

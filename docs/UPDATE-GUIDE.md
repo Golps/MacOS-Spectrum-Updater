@@ -2,7 +2,7 @@
 
 [← README](../README.md) · [Compatibility](COMPATIBILITY.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
-This guide covers source version 1.0.2, build 17. A normal ES07D03 scaler update has been reported on hardware. The Factory V107 option, repairs, custom firmware, hub and PD updates, and other monitor models still need physical validation with this app.
+This guide covers source version 1.0.2, build 17. A normal ES07D03 scaler update has been reported on hardware with an earlier build, before the write order changed. The Factory V107 option, repairs, custom firmware, hub and PD updates, and other monitor models still need physical validation with this app.
 
 ## Before you begin
 

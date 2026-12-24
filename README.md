@@ -41,7 +41,7 @@ Firmware is **not bundled**. This repository distributes the updater and origina
 
 | Route | Evidence |
 | --- | --- |
-| Normal scaler update, ES07D03 | One physical update reported with an earlier build of this app |
+| Normal scaler update, ES07D03 | One physical update reported with an earlier build of this app, before the write order changed |
 | Scaler (Beta 3) and PD (19.02), ES07DC9 | One physical update of each [reported by mxfh](https://github.com/mxfh/spectrum-one-macos-firmware) with another Mac tool |
 | V108 Beta 3 on a V107 ES07D03 | One physical update [reported by ad-walker](https://github.com/Golps/MacOS-Spectrum-Updater/issues/3) with another tool |
 | Factory V107 option, repair, custom firmware, recovery after an interruption, hub and PD updates in this app | Simulation only |

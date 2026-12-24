@@ -77,7 +77,7 @@ CLI tests replace native USB transports with memory-only stubs. ASan/UBSan appli
 
 | Route / unit | Current evidence |
 | --- | --- |
-| ES07D03 scaler | Prior user-reported successful physical flash, incorporating corrected chip sizing and sequence |
+| ES07D03 scaler | User-reported successful physical flash with an earlier build, before build 17 changed the write order |
 | ES07DC9 scaler and PD | One Beta 3 update and one PD 19.02 update [reported by mxfh](https://github.com/mxfh/spectrum-one-macos-firmware) with another Mac tool, on EF4018 scaler flash and EF3012 hub flash |
 | ES07E30, ES07D02 scaler | Exact stock images/profile logic validated offline; real update sessions not yet documented |
 | VIA hub/PD | Native backend implemented and offline tests passed; real macOS access/update behavior not yet tested |

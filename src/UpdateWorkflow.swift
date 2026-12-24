@@ -135,9 +135,9 @@ enum UpdateReview {
         if component != .scaler {
             evidence = "Tested in simulation only. Use direct USB-B with HDMI or DisplayPort, disconnect USB accessories and power the Mac independently."
         } else if model == "ES07D03" {
-            evidence = "A standard scaler update has been reported on one ES07D03. Other units may differ."
+            evidence = "An earlier version of this updater completed a scaler update on one ES07D03. This version changes the write order and has not been confirmed on a monitor."
         } else {
-            evidence = "Tested offline. A physical scaler update on this model has yet to be confirmed."
+            evidence = "Tested offline. A scaler update on this model with this app has yet to be confirmed."
         }
         let operation = restoring ? "restore the saved scaler backup" : "install this component"
         return "\(model)\(connection)\n\(firmware)\n\n\(evidence)\n\nThe updater will check compatibility, save a verified backup, then \(operation) and verify it. Keep power and USB connected until it finishes. A power loss can prevent startup. Automatic recovery is unknown."
