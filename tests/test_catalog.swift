@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 @main enum CatalogTests {
  static func main() throws {
   let catalog = FirmwareCatalog.entries
@@ -19,6 +20,19 @@ import Foundation
     bytes[30] ^= 1
     try bytes.write(to: scratch)
     do { _ = try FirmwareCatalog.identify(scratch); fatalError("Modified firmware accepted") } catch FirmwareCatalogError.unknownFirmware { }
+    // A custom file never enters the catalog. It needs its own hash and the engine's word.
+    let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    let custom = FirmwareCatalog.custom(sha256: digest)
+    let checked = try FirmwareCatalog.validate(custom, url: scratch)
+    precondition(checked == scratch)
+    let accepted = "SHA256: \(digest)\nStock release: custom, modified Beta03\n"
+    let confirmed = try FirmwareCatalog.confirmInspection(custom, exitStatus: 0, output: accepted)
+    precondition(confirmed == digest)
+    for (status, output) in [(Int32(1), accepted), (0, "SHA256: \(digest)\nStock release: experimental/unrecognized\n"),
+                             (0, "SHA256: \(FirmwareCatalog.beta03.sha256)\nStock release: custom, modified Beta03\n")] {
+     do { _ = try FirmwareCatalog.confirmInspection(custom, exitStatus: status, output: output); fatalError("Unproven custom firmware accepted") } catch FirmwareCatalogError.unsupportedCustom { }
+    }
+    do { _ = try FirmwareCatalog.validate(custom, url: original); fatalError("Changed custom file accepted") } catch FirmwareCatalogError.hashMismatch { }
     print("Stock import and corrupt-file rejection passed.")
   } else { print("Stock import fixture checks skipped; run tools/fetch_test_fixtures.py to supply vendor fixtures.") }
   print("Catalog routes, model compatibility and stock-only policy passed. No hardware access.")

@@ -31,6 +31,10 @@ struct GuidedPresentation: Equatable {
         return Self(step: 3, title: "Ready to install \(release.displayVersion)", message: "A verified backup will be saved first. Keep monitor power and USB connected." + usb, primaryTitle: "Install \(release.displayVersion)", primaryEnabled: enabled)
     }
 
+    static func repair(_ release: FirmwareRelease, enabled: Bool) -> Self {
+        Self(step: 3, title: "Ready to repair", message: "The update slot has to be written again. The updater checks the monitor’s factory firmware first. Keep monitor power and USB connected.", primaryTitle: "Repair with \(release.displayVersion)", primaryEnabled: enabled)
+    }
+
     static func restart(title: String, result: String, scaler: Bool, beta03: Bool = false, enabled: Bool) -> Self {
         let extra = beta03 ? " No second power cycle is expected for V108 Beta 3." :
             scaler ? " If “Processing update” appears, wait for it to finish and repeat the power cycle." : ""
@@ -110,7 +114,7 @@ final class GuidedUpdaterView: NSView {
         heading.alignment = .leading
         heading.spacing = 4
         heading.addArrangedSubview(Self.label("Spectrum Updater", size: 23, bold: true))
-        heading.addArrangedSubview(Self.label("Spectrum IPS  •  Vendor firmware updater", size: 13))
+        heading.addArrangedSubview(Self.label("Spectrum IPS  •  Firmware updater", size: 13))
         header.addArrangedSubview(heading)
         heading.setContentHuggingPriority(.defaultLow, for: .horizontal)
         addFullWidth(header)

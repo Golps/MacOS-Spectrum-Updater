@@ -12,6 +12,18 @@ import Foundation
    do { _ = try VendorImport.unpack(corrupt); fatalError("Corrupt archive accepted") } catch FirmwareCatalogError.unknownFirmware { assertions += 1 }
    do { _ = try VendorImport.unpack(Data(data.dropLast())); fatalError("Truncated archive accepted") } catch FirmwareCatalogError.unknownFirmware { assertions += 1 }
   }
+  // Only a loose file of Beta03's size can be offered to the engine as custom.
+  let folder=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+  defer { try? FileManager.default.removeItem(at:folder) }
+  var changed=try VendorImport.load(URL(fileURLWithPath:"tests/fixtures/beta03.zip"))[0].data
+  changed[0x40000] ^= 1
+  let loose=folder.appendingPathComponent("custom.bin")
+  try changed.write(to:loose)
+  let offered=try VendorImport.load(loose)
+  precondition(offered.count == 1 && offered[0].release.isCustom && offered[0].data == changed); assertions += 1
+  try changed.dropLast().write(to:loose)
+  do { _ = try VendorImport.load(loose); fatalError("Wrong size accepted") } catch FirmwareCatalogError.unknownFirmware { assertions += 1 }
   print("{\"assertions\":\(assertions),\"hardware_access\":false,\"vendor_packages\":9}")
  }
 }

@@ -206,6 +206,7 @@ write:;
     if(sp_write_with_recovery(&job)){
         fprintf(stderr,"%s\n",s.error);
         if(s.write_started)fprintf(stderr,"FW2 is incomplete. After the power cycle the factory firmware is expected to start. Run repair to write FW2 again.\n");
+        else fprintf(stderr,"No flash write started. Nothing erased.\n");
         goto free_backup;
     }
     puts("Programming and full erase-span readback succeeded.");rc=0;

@@ -128,6 +128,25 @@ enum GuidedUITests {
                     require(view.convert(view.detailsScroll.bounds, from: view.detailsScroll).maxY <= 741,
                             "the full factory prompt fits with diagnostics")
                 }
+                for prompt in SessionPrompt.allCases {
+                    view.present(GuidedPresentation(step: 3, title: prompt.title, message: prompt.message,
+                                                    primaryTitle: prompt.canCancel ? "Cancel" : "Please Wait…", primaryEnabled: prompt.canCancel,
+                                                    running: true, cancellable: prompt.canCancel))
+                    host.layoutSubtreeIfNeeded()
+                    require(view.primaryButton.isEnabled == prompt.canCancel, "a started write cannot be cancelled")
+                    require(view.convert(view.detailsScroll.bounds, from: view.detailsScroll).maxY <= 741, "every write prompt fits with diagnostics")
+                }
+                view.present(.repair(sample, enabled: true))
+                host.layoutSubtreeIfNeeded()
+                require(view.primaryButton.isEnabled && view.primaryButton.title == "Repair with V108 Beta 3", "repair names the firmware it writes")
+                let custom = FirmwareCatalog.custom(sha256: String(repeating: "ab", count: 32))
+                for (shown, loaded) in [(custom, [custom]), (FirmwareCatalog.placeholder, [])] {
+                    view.setFirmware(shown, loaded: loaded)
+                    host.layoutSubtreeIfNeeded()
+                    require(view.convert(view.detailsScroll.bounds, from: view.detailsScroll).maxY <= 741, "firmware summary fits: \(shown.title)")
+                    require(view.firmwareSummary.stringValue.contains(shown.isCustom ? "Not from the vendor" : "Custom builds"), "custom firmware is named as such")
+                }
+                view.setFirmware(sample, loaded: [sample] + FirmwareCatalog.entries.filter { ["hub-06a4", "pd-1902"].contains($0.id) })
                 view.present(GuidedPresentation(step: 3, title: "First update interrupted", message: FactoryStep.recoveryMessage,
                                                 primaryTitle: "Show Backups in Finder", primaryEnabled: true))
                 host.layoutSubtreeIfNeeded()

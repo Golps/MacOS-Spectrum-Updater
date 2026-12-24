@@ -12,6 +12,53 @@ import Foundation
             precondition(RecoveryAction.next(for: operation, needsCycle: true, canCompare: false) == .acknowledgeCycle)
         }
         precondition(RecoveryAction.next(for: .comparison, needsCycle: false, canCompare: false) == .reviewSelection)
+        for slot in [UpdateSlot.blank, .damaged, .incomplete] {
+            for operation in [FailedOperation.install, .restore] {
+                precondition(RecoveryAction.next(for: operation, needsCycle: true, canCompare: false, slot: slot, canRepair: true) == .acknowledgeCycle)
+                precondition(RecoveryAction.next(for: operation, needsCycle: false, canCompare: false, slot: slot, canRepair: true) == .reviewRepair)
+                precondition(RecoveryAction.next(for: operation, needsCycle: false, canCompare: false, slot: slot, canRepair: false) == .chooseFile)
+            }
+            precondition(RecoveryAction.next(for: .discovery, needsCycle: false, canCompare: false, slot: slot, canRepair: true) == .refresh)
+            let review = slot.review(model: "ES07D03", port: "fixture-b", release: FirmwareCatalog.beta03)
+            precondition(review.contains("ES07D03 · USB port fixture-b") && review.contains("simulation only") && review.contains("cannot use the saved slot"))
+        }
+        let slots: [(String, UpdateSlot)] = [
+            ("FW2 appears blank. Both 4 MiB reads returned only 0xFF. Nothing erased.", .blank),
+            ("Current FW2 validation failed: Current FW2 footer invalid", .damaged),
+            ("Programming 1/2\nUSB request failed\nFW2 is incomplete. After the power cycle", .incomplete),
+            ("FW2 read check failed. Nothing erased.", .usable),
+            ("FW2 holds a complete image and needs no repair.", .usable),
+            ("Independent FW2 reads differ; nothing erased.", .usable)
+        ]
+        for (output, slot) in slots { precondition(UpdateSlot.after("Reading 1/2\n" + output + "\nISP session ended.") == slot) }
+
+        // Ordinary writes may ask for a power cycle or for the cable.
+        let unplug = "Power cycle: disconnect monitor DC only. Leave USB attached. Wait for the reconnect prompt."
+        let lost = "USB connection lost while writing. Keep monitor power connected. Reconnect USB to the same port. The update continues by itself."
+        let again = "Flash access refused after the restart. Unplug monitor DC power for 10 seconds, then reconnect it. The update continues by itself."
+        let restored = "USB connection restored. Continuing the same write."
+        func walk(_ steps: [(String, SessionPrompt?)]) {
+            var prompt: SessionPrompt?
+            for (line, next) in steps {
+                prompt = SessionPrompt.next(prompt, line: line)
+                precondition(prompt == next, line)
+                prompt = SessionPrompt.next(prompt, line: "Reading 1/2")
+                precondition(prompt == next)
+            }
+        }
+        walk([(unplug, .disconnect), ("Power cycle: keep monitor DC disconnected for 10 seconds.", .hold), (unplug, .disconnect),
+              ("Power cycle: keep monitor DC disconnected for 10 seconds.", .hold),
+              ("Power cycle: reconnect monitor DC now. Keep power and USB connected until finished.", .reconnect),
+              ("Monitor detected again. Keep power and USB connected.", nil), (lost, .cableLost), (restored, nil)])
+        walk([(restored, nil), (again, nil), (lost, .cableLost), (again, .restart), (restored, nil), (lost, .cableLost)])
+        precondition(SessionPrompt.allCases.filter(\.canCancel) == [.disconnect, .hold, .reconnect])
+        precondition(SessionPrompt.allCases.filter { !$0.needsAttention } == [.hold])
+
+        let custom = FirmwareCatalog.custom(sha256: String(repeating: "ab", count: 32))
+        precondition(custom.isCustom && custom.component == .scaler && custom.canFlash && custom.models == FirmwareCatalog.beta03.models)
+        precondition(!FirmwareCatalog.entries.contains { $0.isCustom } && !FactoryStep.offered(model: "ES07D03", release: custom))
+        precondition(CustomFirmware.confirmed(" custom ") && !CustomFirmware.confirmed("") && !CustomFirmware.confirmed("ES07D03"))
+        precondition(CustomFirmware.importWarning.contains("isn’t from the monitor’s maker") && CustomFirmware.installWarning.contains("Type CUSTOM"))
 
         func device(_ id: String, _ serial: String) -> MonitorConnection {
             MonitorConnection(registryID: id, locationID: "port", product: "Fixture", serial: serial)
@@ -46,14 +93,28 @@ import Foundation
             (.install, "Programming 4/4\nPost-program full-span verification failed.", "Verification failed"),
             (.install, "Verifying 2/4\nUSB failure", "Verification failed"),
             (.install, "Programming and full erase-span readback succeeded.\nSession cleanup errors: 1.", "Session cleanup failed"),
+            (.install, "Programming 1/4\nUSB request failed\nFW2 is incomplete. After the power cycle", "The update did not finish"),
+            (.restore, "Verifying 1/4\nfailed readback\nFW2 is incomplete. After the power cycle", "The update did not finish"),
+            (.install, "Backup SHA256: hash\nPower cycle cancelled. Nothing programmed.\nNo flash write started. Nothing erased.", "Stopped before writing"),
+            (.install, "Backup SHA256: hash\nScaler setup register did not read back correctly.\nNo flash write started. Nothing erased.", "Stopped before writing"),
             (.comparison, "Installed FW2 differs from selected file.", "Comparison stopped")
         ]
         for (operation, output, expected) in failures {
             precondition(FailureNotice.describe(operation, output: output).title == expected)
         }
+        let explanations = [
+            ("Power cycle cancelled. Nothing programmed.", "wrote nothing"),
+            ("The MacBook lid is closed. Open it. Nothing sent.", "Open the MacBook"),
+            ("FW2 is incomplete. After the power cycle", "partly written"),
+            ("FW2 holds a complete image and needs no repair.", "normal installation"),
+            ("The factory copy (FW1) is not a complete image. Repair needs it", "nothing to fall back on"),
+            ("The factory copy (FW1) belongs to another model than ES07D03.", "another model"),
+            ("Something new.", "See Diagnostics")
+        ]
+        for (output, expected) in explanations { precondition(FailureNotice.explanation(output).contains(expected), output) }
         let fw2Cases = [
-            ("FW2 appears blank. Both 4 MiB reads returned only 0xFF.", "unused or unreadable"),
-            ("FW2 appears blank. Both 4 MiB reads returned only 0xFF.", "Factory V107… option"),
+            ("FW2 appears blank. Both 4 MiB reads returned only 0xFF.", "never updated"),
+            ("FW2 appears blank. Both 4 MiB reads returned only 0xFF.", "choose Factory V107…"),
             ("FW2 read check failed. Scaler signature recheck failed.", "signature check failed"),
             ("Current FW2 validation failed: Current FW2 footer invalid", "failed validation")
         ]
