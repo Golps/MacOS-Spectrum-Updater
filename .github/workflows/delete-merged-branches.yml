@@ -1,0 +1,50 @@
+name: Delete merged branches
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  contents: write
+  pull-requests: read
+
+jobs:
+  cleanup:
+    if: >-
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref != github.event.repository.default_branch &&
+      github.event.pull_request.head.ref != 'main' &&
+      github.event.pull_request.head.ref != github.event.pull_request.base.ref
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Remove only the merged revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          MERGED_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          git check-ref-format "refs/heads/$BRANCH"
+          repo="repos/$GITHUB_REPOSITORY"
+          default=$(gh api "$repo" --jq .default_branch)
+          [[ "$BRANCH" != "$default" && "$BRANCH" != main ]] || exit 0
+          encoded=$(jq -rn --arg name "$BRANCH" '$name|@uri')
+          # An already removed branch needs no cleanup.
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          git init -q
+          gh auth setup-git
+          ref="refs/heads/$BRANCH"
+          current=$(git ls-remote --refs "$url" "$ref" | cut -f1)
+          [[ "$current" == "$MERGED_HEAD" ]] || exit 0
+          protected=$(gh api "$repo/branches/$encoded" --jq .protected)
+          [[ "$protected" == false ]] || exit 0
+          # Keep a branch still in use by another open pull request.
+          for field in head base; do
+            value="$BRANCH"
+            if [[ "$field" == head ]]; then value="$GITHUB_REPOSITORY_OWNER:$BRANCH"; fi
+            count=$(gh api -X GET "$repo/pulls" -f state=open -f "$field=$value" --jq length)
+            [[ "$count" == 0 ]] || exit 0
+          done
+          # Refuse deletion if another push raced the checks above.
+          git push --force-with-lease="$ref:$MERGED_HEAD" "$url" ":$ref"
